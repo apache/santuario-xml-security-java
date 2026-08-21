@@ -263,8 +263,9 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
                 } else if (publicKey instanceof ECKey) {
                     algorithmSuiteSecurityEvent.setKeyLength(((ECKey) publicKey).getParams().getOrder().bitLength());
                 } else {
-                    throw new XMLSecurityException("java.security.UnknownKeyType",
-                                                   new Object[] {publicKey.getClass().getName()});
+                    // PQC or other asymmetric public key types (e.g. ML-DSA, ML-KEM): key length not classically defined
+                    byte[] encoded = publicKey.getEncoded();
+                    algorithmSuiteSecurityEvent.setKeyLength(encoded != null ? encoded.length * 8 : 0);
                 }
                 inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
             }
