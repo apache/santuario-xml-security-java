@@ -38,7 +38,9 @@ import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
  */
 public class ResolverXPointer implements ResourceResolver, ResourceResolverLookup {
 
-    private Pattern pattern = Pattern.compile("^#xpointer\\((/)|(id\\([\"\']([^\"\']*)[\"\']\\))\\)");
+    //the whole URI must be either #xpointer(/) or #xpointer(id('ID')) / #xpointer(id("ID"))
+    private static final Pattern PATTERN =
+        Pattern.compile("#xpointer\\((?:(/)|id\\((?:'([^']*)'|\"([^\"]*)\")\\))\\)");
     private String id;
     private boolean rootNodeOccured = false;
 
@@ -46,18 +48,9 @@ public class ResolverXPointer implements ResourceResolver, ResourceResolverLooku
     }
 
     public ResolverXPointer(String uri) {
-        Matcher matcher = pattern.matcher(uri);
-        if (matcher.find() && matcher.groupCount() == 3) {
-            String slash = matcher.group(1);
-            if (slash != null) {
-                this.id = null;
-                return;
-            }
-            String id = matcher.group(3);
-            if (id != null) {
-                this.id = id;
-                return;
-            }
+        Matcher matcher = PATTERN.matcher(uri);
+        if (matcher.matches() && matcher.group(1) == null) {
+            this.id = matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
         }
     }
 
@@ -75,7 +68,7 @@ public class ResolverXPointer implements ResourceResolver, ResourceResolverLooku
 
     @Override
     public ResourceResolverLookup canResolve(String uri, String baseURI) {
-        if (uri != null && pattern.matcher(uri).find()) {
+        if (uri != null && PATTERN.matcher(uri).matches()) {
             return this;
         }
         return null;
