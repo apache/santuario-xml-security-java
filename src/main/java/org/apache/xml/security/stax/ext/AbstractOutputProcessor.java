@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.xml.XMLConstants;
 import javax.xml.namespace.QName;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.events.Attribute;
@@ -266,12 +267,16 @@ public abstract class AbstractOutputProcessor implements OutputProcessor {
         List<XMLSecNamespace> namespaces = new ArrayList<>(namedNodeMap.getLength());
         for (int i = 0; i < namedNodeMap.getLength(); i++) {
             Attr attribute = (Attr) namedNodeMap.item(i);
-            if (attribute.getPrefix() == null) {
+            String attributeName = attribute.getName();
+            if (XMLConstants.XMLNS_ATTRIBUTE.equals(attributeName)) {
+                //the default namespace declaration xmlns="..."
+                namespaces.add(createNamespace(XMLConstants.DEFAULT_NS_PREFIX, attribute.getValue()));
+            } else if (attributeName.startsWith(XMLConstants.XMLNS_ATTRIBUTE + ":")) {
+                namespaces.add(createNamespace(attributeName.substring(XMLConstants.XMLNS_ATTRIBUTE.length() + 1), attribute.getValue()));
+            } else if (attribute.getPrefix() == null) {
                 attributes.add(
                         createAttribute(
                                 new QName(attribute.getNamespaceURI(), attribute.getLocalName()), attribute.getValue()));
-            } else if ("xmlns".equals(attribute.getPrefix()) || "xmlns".equals(attribute.getLocalName())) {
-                namespaces.add(createNamespace(attribute.getLocalName(), attribute.getValue()));
             } else {
                 attributes.add(
                         createAttribute(
@@ -280,7 +285,9 @@ public abstract class AbstractOutputProcessor implements OutputProcessor {
             }
         }
 
-        QName elementName = new QName(element.getNamespaceURI(), element.getLocalName(), element.getPrefix());
+        String elementPrefix = element.getPrefix();
+        QName elementName = new QName(element.getNamespaceURI(), element.getLocalName(),
+                elementPrefix == null ? XMLConstants.DEFAULT_NS_PREFIX : elementPrefix);
         createStartElementAndOutputAsEvent(outputProcessorChain, elementName, namespaces, attributes);
         Node childNode = element.getFirstChild();
         while (childNode != null) {
