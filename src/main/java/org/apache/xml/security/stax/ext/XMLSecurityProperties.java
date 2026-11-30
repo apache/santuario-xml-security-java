@@ -93,7 +93,11 @@ public class XMLSecurityProperties {
         this.inputProcessorList.addAll(xmlSecurityProperties.inputProcessorList);
         this.skipDocumentEvents = xmlSecurityProperties.skipDocumentEvents;
         this.disableSchemaValidation = xmlSecurityProperties.disableSchemaValidation;
-        this.actions = xmlSecurityProperties.actions;
+        if (xmlSecurityProperties.actions != null) {
+            this.actions = new ArrayList<>(xmlSecurityProperties.actions);
+        } else {
+            this.actions = null;
+        }
         this.encryptionUseThisCertificate = xmlSecurityProperties.encryptionUseThisCertificate;
         this.encryptionSymAlgorithm = xmlSecurityProperties.encryptionSymAlgorithm;
         this.encryptionKeyTransportAlgorithm = xmlSecurityProperties.encryptionKeyTransportAlgorithm;
