@@ -121,32 +121,35 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
             throw new IllegalArgumentException("correlationID must not be null");
         }
         testAndSetInvocation();
-        Key key = getKey(algorithmURI, algorithmUsage, correlationID);
-        if (key != null && this.inboundSecurityContext != null) {
-            AlgorithmSuiteSecurityEvent algorithmSuiteSecurityEvent = new AlgorithmSuiteSecurityEvent();
-            algorithmSuiteSecurityEvent.setAlgorithmURI(algorithmURI);
-            algorithmSuiteSecurityEvent.setAlgorithmUsage(algorithmUsage);
-            algorithmSuiteSecurityEvent.setCorrelationID(correlationID);
+        try {
+            Key key = getKey(algorithmURI, algorithmUsage, correlationID);
+            if (key != null && this.inboundSecurityContext != null) {
+                AlgorithmSuiteSecurityEvent algorithmSuiteSecurityEvent = new AlgorithmSuiteSecurityEvent();
+                algorithmSuiteSecurityEvent.setAlgorithmURI(algorithmURI);
+                algorithmSuiteSecurityEvent.setAlgorithmUsage(algorithmUsage);
+                algorithmSuiteSecurityEvent.setCorrelationID(correlationID);
 
-            if (SecurityTokenConstants.DerivedKeyToken.equals(getTokenType())) {
-                algorithmSuiteSecurityEvent.setDerivedKey(true);
+                if (SecurityTokenConstants.DerivedKeyToken.equals(getTokenType())) {
+                    algorithmSuiteSecurityEvent.setDerivedKey(true);
+                }
+                if (key instanceof RSAKey) {
+                    algorithmSuiteSecurityEvent.setKeyLength(((RSAKey) key).getModulus().bitLength());
+                } else if (key instanceof DSAKey) {
+                    algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) key).getParams().getP().bitLength());
+                } else if (key instanceof ECKey) {
+                    algorithmSuiteSecurityEvent.setKeyLength(((ECKey) key).getParams().getOrder().bitLength());
+                } else if (key instanceof SecretKey) {
+                    algorithmSuiteSecurityEvent.setKeyLength(key.getEncoded().length * 8);
+                } else {
+                    throw new XMLSecurityException("java.security.UnknownKeyType",
+                                                   new Object[] {key.getClass().getName()});
+                }
+                this.inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
             }
-            if (key instanceof RSAKey) {
-                algorithmSuiteSecurityEvent.setKeyLength(((RSAKey) key).getModulus().bitLength());
-            } else if (key instanceof DSAKey) {
-                algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) key).getParams().getP().bitLength());
-            } else if (key instanceof ECKey) {
-                algorithmSuiteSecurityEvent.setKeyLength(((ECKey) key).getParams().getOrder().bitLength());
-            } else if (key instanceof SecretKey) {
-                algorithmSuiteSecurityEvent.setKeyLength(key.getEncoded().length * 8);
-            } else {
-                throw new XMLSecurityException("java.security.UnknownKeyType",
-                                               new Object[] {key.getClass().getName()});
-            }
-            this.inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
+            return key;
+        } finally {
+            unsetInvocation();
         }
-        unsetInvocation();
-        return key;
     }
 
     protected PublicKey getPubKey(String algorithmURI, XMLSecurityConstants.AlgorithmUsage algorithmUsage,
@@ -161,26 +164,29 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
             throw new IllegalArgumentException("correlationID must not be null");
         }
         testAndSetInvocation();
-        PublicKey publicKey = getPubKey(algorithmURI, algorithmUsage, correlationID);
-        if (publicKey != null && this.inboundSecurityContext != null) {
-            AlgorithmSuiteSecurityEvent algorithmSuiteSecurityEvent = new AlgorithmSuiteSecurityEvent();
-            algorithmSuiteSecurityEvent.setAlgorithmURI(algorithmURI);
-            algorithmSuiteSecurityEvent.setAlgorithmUsage(algorithmUsage);
-            algorithmSuiteSecurityEvent.setCorrelationID(correlationID);
-            if (publicKey instanceof RSAKey) {
-                algorithmSuiteSecurityEvent.setKeyLength(((RSAKey) publicKey).getModulus().bitLength());
-            } else if (publicKey instanceof DSAKey) {
-                algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) publicKey).getParams().getP().bitLength());
-            } else if (publicKey instanceof ECKey) {
-                algorithmSuiteSecurityEvent.setKeyLength(((ECKey) publicKey).getParams().getOrder().bitLength());
-            } else {
-                throw new XMLSecurityException("java.security.UnknownKeyType",
-                                               new Object[] {publicKey.getClass().getName()});
+        try {
+            PublicKey publicKey = getPubKey(algorithmURI, algorithmUsage, correlationID);
+            if (publicKey != null && this.inboundSecurityContext != null) {
+                AlgorithmSuiteSecurityEvent algorithmSuiteSecurityEvent = new AlgorithmSuiteSecurityEvent();
+                algorithmSuiteSecurityEvent.setAlgorithmURI(algorithmURI);
+                algorithmSuiteSecurityEvent.setAlgorithmUsage(algorithmUsage);
+                algorithmSuiteSecurityEvent.setCorrelationID(correlationID);
+                if (publicKey instanceof RSAKey) {
+                    algorithmSuiteSecurityEvent.setKeyLength(((RSAKey) publicKey).getModulus().bitLength());
+                } else if (publicKey instanceof DSAKey) {
+                    algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) publicKey).getParams().getP().bitLength());
+                } else if (publicKey instanceof ECKey) {
+                    algorithmSuiteSecurityEvent.setKeyLength(((ECKey) publicKey).getParams().getOrder().bitLength());
+                } else {
+                    throw new XMLSecurityException("java.security.UnknownKeyType",
+                                                   new Object[] {publicKey.getClass().getName()});
+                }
+                inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
             }
-            inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
+            return publicKey;
+        } finally {
+            unsetInvocation();
         }
-        unsetInvocation();
-        return publicKey;
     }
 
     @Override
