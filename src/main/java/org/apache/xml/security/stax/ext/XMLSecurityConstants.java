@@ -288,6 +288,7 @@ public class XMLSecurityConstants {
     public static final Action ENCRYPT = ENCRYPTION;
 
     public static final QName TAG_dsigmore_RSAPSSPARAMS = new QName(NS_DSIG_MORE_2007_05, "RSAPSSParams", PREFIX_DSIG_MORE_PSS);
+    public static final QName TAG_dsigmore_MASKGENERATIONFUNCTION = new QName(NS_DSIG_MORE_2007_05, "MaskGenerationFunction", PREFIX_DSIG_MORE_PSS);
     public static final QName TAG_dsigmore_SALTLENGTH = new QName(NS_DSIG_MORE_2007_05, "SaltLength", PREFIX_DSIG_MORE_PSS);
     public static final QName TAG_dsigmore_TRAILERFIELD = new QName(NS_DSIG_MORE_2007_05, "TrailerField", PREFIX_DSIG_MORE_PSS);
 

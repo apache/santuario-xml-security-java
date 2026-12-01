@@ -389,7 +389,10 @@ public abstract class AbstractSignatureInputHandler extends AbstractInputSecurit
             SignatureMethodType signatureMethod = signatureType.getSignedInfo().getSignatureMethod();
             RSAPSSParamsType rsapssParams = null;
             for (Object o : signatureMethod.getContent()) {
-                if (o instanceof RSAPSSParamsType) {
+                if (o instanceof JAXBElement<?> && ((JAXBElement<?>) o).getValue() instanceof RSAPSSParamsType) {
+                    rsapssParams = (RSAPSSParamsType) ((JAXBElement<?>) o).getValue();
+                    break;
+                } else if (o instanceof RSAPSSParamsType) {
                     rsapssParams = (RSAPSSParamsType) o;
                     break;
                 }
@@ -399,12 +402,18 @@ public abstract class AbstractSignatureInputHandler extends AbstractInputSecurit
             }
 
             String digestMethod = rsapssParams.getDigestMethod() == null ? SHA256.getXmlDigestAlgorithm() : rsapssParams.getDigestMethod().getAlgorithm();
-            String maskGenerationDigestMethod = rsapssParams.getMaskGenerationFunction() == null ? SHA256.getXmlDigestAlgorithm() : rsapssParams.getMaskGenerationFunction().getDigestMethod().getAlgorithm();
             DigestAlgorithm digestAlgorithm = fromXmlDigestAlgorithm(digestMethod);
 
             int saltLength = rsapssParams.getSaltLength() == null ? digestAlgorithm.getSaltLength() : rsapssParams.getSaltLength();
             int trailerField = rsapssParams.getTrailerField() == null ? 1 : rsapssParams.getTrailerField();
-            String maskDigestAlgorithm = fromXmlDigestAlgorithm(maskGenerationDigestMethod).getDigestAlgorithm();
+            //MGF1 uses the same hash as the digest method unless the MaskGenerationFunction gives
+            //another one (RFC 9231, sections 2.3.9 and 2.3.10), as in the DOM implementation
+            String maskDigestAlgorithm = digestAlgorithm.getDigestAlgorithm();
+            if (rsapssParams.getMaskGenerationFunction() != null
+                && rsapssParams.getMaskGenerationFunction().getDigestMethod() != null) {
+                maskDigestAlgorithm = fromXmlDigestAlgorithm(
+                    rsapssParams.getMaskGenerationFunction().getDigestMethod().getAlgorithm()).getDigestAlgorithm();
+            }
 
             return new PSSParameterSpec(digestAlgorithm.getDigestAlgorithm(), "MGF1",
                                         new MGF1ParameterSpec(maskDigestAlgorithm), saltLength, trailerField);
