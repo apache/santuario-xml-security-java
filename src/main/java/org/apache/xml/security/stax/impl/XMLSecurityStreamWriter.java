@@ -156,7 +156,6 @@ public class XMLSecurityStreamWriter implements XMLStreamWriter, AutoCloseable {
     @Override
     public void writeEmptyElement(String prefix, String localName, String namespaceURI) throws XMLStreamException {
         writeStartElement(prefix, localName, namespaceURI);
-        openStartElement.setEmptyElement(true);
         haveToWriteEndElement = true;
     }
 
@@ -378,7 +377,6 @@ public class XMLSecurityStreamWriter implements XMLStreamWriter, AutoCloseable {
         private String elementName;
         private String elementNamespace;
         private String elementPrefix;
-        private boolean emptyElement;
         private List<XMLSecNamespace> namespaces = Collections.emptyList();
         private List<XMLSecAttribute> attributes = Collections.emptyList();
 
@@ -400,10 +398,6 @@ public class XMLSecurityStreamWriter implements XMLStreamWriter, AutoCloseable {
 
         private Element getParentElement() {
             return parentElement;
-        }
-
-        private void setEmptyElement(boolean emptyElement) {
-            this.emptyElement = emptyElement;
         }
 
         private String getElementName() {
@@ -463,9 +457,7 @@ public class XMLSecurityStreamWriter implements XMLStreamWriter, AutoCloseable {
 
         private NSContext getNamespaceContext() {
             if (this.namespaceContext == null) {
-                if (emptyElement && parentElement != null) {
-                    this.namespaceContext = parentElement.getNamespaceContext();
-                } else if (parentElement != null) {
+                if (parentElement != null) {
                     this.namespaceContext = new NSContext(parentElement.getNamespaceContext());
                 } else {
                     this.namespaceContext = new NSContext(null);
