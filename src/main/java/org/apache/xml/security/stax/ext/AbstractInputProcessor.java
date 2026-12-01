@@ -55,7 +55,9 @@ public abstract class AbstractInputProcessor implements InputProcessor {
 
     @Override
     public void addBeforeProcessor(Object processor) {
-        this.beforeProcessors = new HashSet<>();
+        if (this.beforeProcessors == null) {
+            this.beforeProcessors = new HashSet<>();
+        }
         this.beforeProcessors.add(processor);
     }
 
@@ -69,7 +71,9 @@ public abstract class AbstractInputProcessor implements InputProcessor {
 
     @Override
     public void addAfterProcessor(Object processor) {
-        this.afterProcessors = new HashSet<>();
+        if (this.afterProcessors == null) {
+            this.afterProcessors = new HashSet<>();
+        }
         this.afterProcessors.add(processor);
     }
 
