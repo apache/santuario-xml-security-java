@@ -97,6 +97,9 @@ public abstract class AbstractEncryptOutputProcessor extends AbstractOutputProce
             .getAsList(EncryptionPartDef.class);
         Map<Object, SecurePart> dynamicSecureParts = outputProcessorChain.getSecurityContext()
             .getAsMap(XMLSecurityConstants.ENCRYPTION_PARTS);
+        if (dynamicSecureParts == null) {
+            return;
+        }
         for (Entry<Object, SecurePart> securePartEntry : dynamicSecureParts.entrySet()) {
             final SecurePart securePart = securePartEntry.getValue();
             if (securePart.isRequired() && !findSecurePart(securePart, encryptionPartDefs)) {
