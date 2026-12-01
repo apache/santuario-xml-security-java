@@ -18,8 +18,10 @@
  */
 package org.apache.xml.security.stax.impl;
 
+import java.util.Collections;
 import java.util.Iterator;
 
+import javax.xml.XMLConstants;
 import javax.xml.namespace.NamespaceContext;
 import javax.xml.namespace.QName;
 import javax.xml.stream.Location;
@@ -30,6 +32,7 @@ import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.events.Attribute;
 import javax.xml.stream.events.Comment;
 import javax.xml.stream.events.DTD;
+import javax.xml.stream.events.EntityDeclaration;
 import javax.xml.stream.events.EntityReference;
 import javax.xml.stream.events.Namespace;
 import javax.xml.stream.events.ProcessingInstruction;
@@ -38,6 +41,7 @@ import javax.xml.stream.events.StartDocument;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.stax.ext.InputProcessorChain;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
+import org.apache.xml.security.stax.ext.stax.XMLSecAttribute;
 import org.apache.xml.security.stax.ext.stax.XMLSecEvent;
 import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
 
@@ -106,7 +110,7 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
             // a caller which reads to END_DOCUMENT gets the verdict even without calling close().
             doFinal();
         }
-        return eventType;
+        return getEventType(currentXMLSecEvent);
     }
 
     /**
@@ -202,7 +206,10 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
                 case SPACE:
                 case CDATA:
                 case CHARACTERS:
-                    stringBuilder.append(getText());
+                    String text = getText();
+                    if (text != null) {
+                        stringBuilder.append(text);
+                    }
                     break;
                 default:
                     throw new XMLStreamException("Expected a text token, got " + type + ".");
@@ -292,6 +299,15 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
         XMLSecEvent xmlSecEvent = getCurrentEvent();
         if (xmlSecEvent.getEventType() != START_ELEMENT) {
             throw new IllegalStateException(ERR_STATE_NOT_STELEM);
+        }
+        if (namespaceURI == null) {
+            //a null namespace URI means that the namespace is not checked
+            for (XMLSecAttribute attribute : xmlSecEvent.asStartElement().getOnElementDeclaredAttributes()) {
+                if (attribute.getName().getLocalPart().equals(localName)) {
+                    return attribute.getValue();
+                }
+            }
+            return null;
         }
         Attribute attribute = xmlSecEvent.asStartElement().getAttributeByName(new QName(namespaceURI, localName));
         if (attribute != null) {
@@ -427,10 +443,16 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
     @Override
     public NamespaceContext getNamespaceContext() {
         XMLSecEvent xmlSecEvent = getCurrentEvent();
-        if (xmlSecEvent.getEventType() != START_ELEMENT) {
-            throw new IllegalStateException(ERR_STATE_NOT_STELEM);
+        if (xmlSecEvent.getEventType() == START_ELEMENT) {
+            return xmlSecEvent.asStartElement().getNamespaceContext();
         }
-        return xmlSecEvent.asStartElement().getNamespaceContext();
+        //for any other event, the namespaces in scope are those of the enclosing element
+        //(for an end element, the element that is ending)
+        XMLSecStartElement parentXMLSecStartElement = xmlSecEvent.getParentXMLSecStartElement();
+        if (parentXMLSecStartElement != null) {
+            return parentXMLSecStartElement.getNamespaceContext();
+        }
+        return EmptyNamespaceContext.INSTANCE;
     }
 
     @Override
@@ -443,6 +465,10 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
                 throw new IllegalStateException(e);
             }
         }
+        return getEventType(xmlSecEvent);
+    }
+
+    private static int getEventType(XMLSecEvent xmlSecEvent) {
         if (xmlSecEvent.isCharacters() && xmlSecEvent.asCharacters().isIgnorableWhiteSpace()) {
             return XMLStreamConstants.SPACE;
         }
@@ -451,11 +477,20 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
 
     @Override
     public String getText() {
+        return getTextInternal();
+    }
+
+    /**
+     * Returns the text of the current event, or null for an entity reference whose replacement
+     * text is not known.
+     */
+    private String getTextInternal() {
         XMLSecEvent xmlSecEvent = getCurrentEvent();
 
         switch (xmlSecEvent.getEventType()) {
             case ENTITY_REFERENCE:
-                return ((EntityReference) xmlSecEvent).getDeclaration().getReplacementText();
+                EntityDeclaration entityDeclaration = ((EntityReference) xmlSecEvent).getDeclaration();
+                return entityDeclaration != null ? entityDeclaration.getReplacementText() : null;
             case DTD:
                 return ((DTD) xmlSecEvent).getDocumentTypeDeclaration();
             case COMMENT:
@@ -472,43 +507,29 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
     @Override
     public char[] getTextCharacters() {
         XMLSecEvent xmlSecEvent = getCurrentEvent();
-        switch (xmlSecEvent.getEventType()) {
-            case ENTITY_REFERENCE:
-                return ((EntityReference) xmlSecEvent).getDeclaration().getReplacementText().toCharArray();
-            case DTD:
-                return ((DTD) xmlSecEvent).getDocumentTypeDeclaration().toCharArray();
-            case COMMENT:
-                return ((Comment) xmlSecEvent).getText().toCharArray();
-            case CDATA:
-            case SPACE:
-            case CHARACTERS:
-                return xmlSecEvent.asCharacters().getText();
-            default:
-                throw new IllegalStateException("Current state not TEXT");
+        if (xmlSecEvent.isCharacters()) {
+            return xmlSecEvent.asCharacters().getText();
         }
+        String text = getTextInternal();
+        return text != null ? text.toCharArray() : new char[0];
     }
 
     @Override
     public int getTextCharacters(int sourceStart, char[] target, int targetStart, int length) throws XMLStreamException {
-        XMLSecEvent xmlSecEvent = getCurrentEvent();
-        switch (xmlSecEvent.getEventType()) {
-            case ENTITY_REFERENCE:
-                ((EntityReference) xmlSecEvent).getDeclaration().getReplacementText().getChars(sourceStart, sourceStart + length, target, targetStart);
-                return length;
-            case DTD:
-                ((DTD) xmlSecEvent).getDocumentTypeDeclaration().getChars(sourceStart, sourceStart + length, target, targetStart);
-                return length;
-            case COMMENT:
-                ((Comment) xmlSecEvent).getText().getChars(sourceStart, sourceStart + length, target, targetStart);
-                return length;
-            case CDATA:
-            case SPACE:
-            case CHARACTERS:
-                xmlSecEvent.asCharacters().getData().getChars(sourceStart, sourceStart + length, target, targetStart);
-                return length;
-            default:
-                throw new IllegalStateException("Current state not TEXT");
+        String text = getTextInternal();
+        if (text == null) {
+            text = "";
         }
+        if (sourceStart < 0 || targetStart < 0 || length < 0 || targetStart > target.length
+            || length > target.length - targetStart) {
+            throw new IndexOutOfBoundsException();
+        }
+        //copy as many characters as are left, and return how many that was
+        int count = Math.min(length, Math.max(0, text.length() - sourceStart));
+        if (count > 0) {
+            text.getChars(sourceStart, sourceStart + count, target, targetStart);
+        }
+        return count;
     }
 
     @Override
@@ -518,21 +539,8 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
 
     @Override
     public int getTextLength() {
-        XMLSecEvent xmlSecEvent = getCurrentEvent();
-        switch (xmlSecEvent.getEventType()) {
-            case ENTITY_REFERENCE:
-                return ((EntityReference) xmlSecEvent).getDeclaration().getReplacementText().length();
-            case DTD:
-                return ((DTD) xmlSecEvent).getDocumentTypeDeclaration().length();
-            case COMMENT:
-                return ((Comment) xmlSecEvent).getText().length();
-            case CDATA:
-            case SPACE:
-            case CHARACTERS:
-                return xmlSecEvent.asCharacters().getData().length();
-            default:
-                throw new IllegalStateException("Current state not TEXT");
-        }
+        String text = getTextInternal();
+        return text != null ? text.length() : 0;
     }
 
     @Override
@@ -601,6 +609,8 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
                 return xmlSecEvent.asStartElement().getName().getLocalPart();
             case END_ELEMENT:
                 return xmlSecEvent.asEndElement().getName().getLocalPart();
+            case ENTITY_REFERENCE:
+                return ((EntityReference) xmlSecEvent).getName();
             default:
                 throw new IllegalStateException(ERR_STATE_NOT_ELEM);
         }
@@ -674,5 +684,48 @@ public class XMLSecurityStreamReader implements XMLStreamReader, AutoCloseable {
             throw new IllegalStateException(ERR_STATE_NOT_PI);
         }
         return ((ProcessingInstruction) xmlSecEvent).getData();
+    }
+
+    /**
+     * The namespace context outside of any element: only the xml and xmlns prefixes are bound.
+     */
+    private static final class EmptyNamespaceContext implements NamespaceContext {
+
+        private static final EmptyNamespaceContext INSTANCE = new EmptyNamespaceContext();
+
+        @Override
+        public String getNamespaceURI(String prefix) {
+            if (prefix == null) {
+                throw new IllegalArgumentException("prefix must not be null");
+            }
+            if (XMLConstants.XML_NS_PREFIX.equals(prefix)) {
+                return XMLConstants.XML_NS_URI;
+            }
+            if (XMLConstants.XMLNS_ATTRIBUTE.equals(prefix)) {
+                return XMLConstants.XMLNS_ATTRIBUTE_NS_URI;
+            }
+            return XMLConstants.NULL_NS_URI;
+        }
+
+        @Override
+        public String getPrefix(String namespaceURI) {
+            if (namespaceURI == null) {
+                throw new IllegalArgumentException("namespaceURI must not be null");
+            }
+            if (XMLConstants.XML_NS_URI.equals(namespaceURI)) {
+                return XMLConstants.XML_NS_PREFIX;
+            }
+            if (XMLConstants.XMLNS_ATTRIBUTE_NS_URI.equals(namespaceURI)) {
+                return XMLConstants.XMLNS_ATTRIBUTE;
+            }
+            return null;
+        }
+
+        @Override
+        public Iterator<String> getPrefixes(String namespaceURI) {
+            String prefix = getPrefix(namespaceURI);
+            return prefix != null ? Collections.singletonList(prefix).iterator()
+                : Collections.<String>emptyIterator();
+        }
     }
 }
