@@ -225,7 +225,8 @@ public class XMLSecurityStreamWriterTest {
         outputProcessorChain.addProcessor(new EventWriterProcessor(securityStringWriter));
         StringWriter stdStringWriter = new StringWriter();
         XMLStreamWriter stdXmlStreamWriter = XMLOutputFactory.newInstance().createXMLStreamWriter(stdStringWriter);
-        try (XMLSecurityStreamWriter xmlSecurityStreamWriter = new XMLSecurityStreamWriter(outputProcessorChain)) {
+        try {
+            XMLSecurityStreamWriter xmlSecurityStreamWriter = new XMLSecurityStreamWriter(outputProcessorChain);
             for (XMLStreamWriter writer : new XMLStreamWriter[] {xmlSecurityStreamWriter, stdXmlStreamWriter}) {
                 writer.writeStartElement("root");
                 writer.writeEmptyElement("a", "empty", "urn:a");
