@@ -51,6 +51,7 @@ import org.xmlunit.matchers.CompareMatcher;
 import org.xmlunit.util.DocumentBuilderFactoryConfigurer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  */
@@ -210,6 +211,33 @@ public class XMLSecurityStreamWriterTest {
         xmlSecurityStreamWriter.writeStartElement(null, "element", "http://element.ns");
         xmlSecurityStreamWriter.writeDefaultNamespace("http://element.ns");
         xmlSecurityStreamWriter.writeStartElement("childElement");
+    }
+
+    /**
+     * A namespace declared on an empty element is only in scope for that element,
+     * not for the elements written after it.
+     */
+    @Test
+    void testEmptyElementNamespaceScope() throws Exception {
+        StringWriter securityStringWriter = new StringWriter();
+        OutboundSecurityContextImpl securityContext = new OutboundSecurityContextImpl();
+        OutputProcessorChainImpl outputProcessorChain = new OutputProcessorChainImpl(securityContext);
+        outputProcessorChain.addProcessor(new EventWriterProcessor(securityStringWriter));
+        StringWriter stdStringWriter = new StringWriter();
+        XMLStreamWriter stdXmlStreamWriter = XMLOutputFactory.newInstance().createXMLStreamWriter(stdStringWriter);
+        try (XMLSecurityStreamWriter xmlSecurityStreamWriter = new XMLSecurityStreamWriter(outputProcessorChain)) {
+            for (XMLStreamWriter writer : new XMLStreamWriter[] {xmlSecurityStreamWriter, stdXmlStreamWriter}) {
+                writer.writeStartElement("root");
+                writer.writeEmptyElement("a", "empty", "urn:a");
+                writer.writeNamespace("a", "urn:a");
+                writer.writeStartElement("child");
+            }
+            assertNull(stdXmlStreamWriter.getPrefix("urn:a"));
+            assertNull(xmlSecurityStreamWriter.getPrefix("urn:a"));
+            assertNull(xmlSecurityStreamWriter.getNamespaceContext().getNamespaceURI("a"));
+        } finally {
+            stdXmlStreamWriter.close();
+        }
     }
 
     class EventWriterProcessor implements OutputProcessor {
