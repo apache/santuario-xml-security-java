@@ -25,6 +25,7 @@ import java.lang.System.Logger.Level;
 import java.security.Key;
 import java.security.NoSuchAlgorithmException;
 import java.security.NoSuchProviderException;
+import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -37,6 +38,7 @@ import javax.security.auth.DestroyFailedException;
 import javax.security.auth.Destroyable;
 import javax.xml.stream.XMLStreamException;
 
+import org.apache.xml.security.algorithms.implementations.SignatureBaseRSA.SignatureRSASSAPSS.DigestAlgorithm;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.stax.ext.AbstractBufferingOutputProcessor;
 import org.apache.xml.security.stax.ext.AbstractOutputProcessor;
@@ -191,6 +193,23 @@ public abstract class AbstractSignatureEndingOutputProcessor extends AbstractBuf
             attributes.add(createAttribute(XMLSecurityConstants.ATT_NULL_Algorithm, fromDigestAlgorithm(pssParams.getDigestAlgorithm()).getXmlDigestAlgorithm()));
             createStartElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsig_DigestMethod, false, attributes);
             createEndElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsig_DigestMethod);
+
+            //without a MaskGenerationFunction, MGF1 uses the same hash as the digest method, so
+            //only write it when the hash differs
+            if (pssParams.getMGFParameters() instanceof MGF1ParameterSpec) {
+                DigestAlgorithm mgfDigestAlgorithm =
+                    fromDigestAlgorithm(((MGF1ParameterSpec) pssParams.getMGFParameters()).getDigestAlgorithm());
+                if (mgfDigestAlgorithm != fromDigestAlgorithm(pssParams.getDigestAlgorithm())) {
+                    attributes = new ArrayList<>(1);
+                    attributes.add(createAttribute(XMLSecurityConstants.ATT_NULL_Algorithm, XMLSecurityConstants.NS_DSIG_MORE_2007_05 + "MGF1"));
+                    createStartElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsigmore_MASKGENERATIONFUNCTION, false, attributes);
+                    attributes = new ArrayList<>(1);
+                    attributes.add(createAttribute(XMLSecurityConstants.ATT_NULL_Algorithm, mgfDigestAlgorithm.getXmlDigestAlgorithm()));
+                    createStartElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsig_DigestMethod, false, attributes);
+                    createEndElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsig_DigestMethod);
+                    createEndElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsigmore_MASKGENERATIONFUNCTION);
+                }
+            }
 
             createStartElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsigmore_SALTLENGTH, false, null);
             createCharactersAndOutputAsEvent(subOutputProcessorChain, String.valueOf(pssParams.getSaltLength()));

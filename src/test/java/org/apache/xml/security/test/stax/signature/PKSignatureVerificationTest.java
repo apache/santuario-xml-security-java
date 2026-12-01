@@ -35,11 +35,11 @@ import javax.xml.transform.stream.StreamResult;
 import org.apache.xml.security.stax.ext.InboundXMLSec;
 import org.apache.xml.security.stax.ext.XMLSec;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
+import org.apache.xml.security.test.dom.TestUtils;
 import org.apache.xml.security.test.stax.utils.StAX2DOM;
 import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 
@@ -454,9 +454,8 @@ class PKSignatureVerificationTest extends AbstractSignatureVerificationTest {
     }
 
     @Test
-    @Disabled   // Disabled as I didn't want to have to change the XML Signature core schema
     void testRSA_SSA_PSS() throws Exception {
-        Assumptions.assumeTrue(isBcInstalled());
+        Assumptions.assumeTrue(isBcInstalled() || TestUtils.isJava11Compatible());
 
         // Read in plaintext document
         Document document = XMLUtils.readResource("ie/baltimore/merlin-examples/merlin-xmlenc-five/plaintext.xml",
@@ -474,8 +473,6 @@ class PKSignatureVerificationTest extends AbstractSignatureVerificationTest {
                 signatureAlgorithm, document, localNames, rsaKeyPair.getPrivate(),
                 c14nMethod, digestMethod, null, null, spec
         );
-
-        XMLUtils.outputDOM(document, System.out);
 
         // Convert Document to a Stream Reader
         javax.xml.transform.Transformer transformer = transformerFactory.newTransformer();
