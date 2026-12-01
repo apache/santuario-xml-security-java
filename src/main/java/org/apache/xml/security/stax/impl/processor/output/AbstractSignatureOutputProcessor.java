@@ -112,7 +112,6 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
         }
 
         DigestOutputStream digestOutputStream = createMessageDigestOutputStream(digestAlgo);    //NOPMD
-        InputStream inputStream = resourceResolver.getInputStreamFromExternalReference();   //NOPMD
 
         SignaturePartDef signaturePartDef = new SignaturePartDef();
         signaturePartDef.setSecurePart(securePart);
@@ -121,7 +120,7 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
         signaturePartDef.setTransforms(securePart.getTransforms());
         signaturePartDef.setDigestAlgo(digestAlgo);
 
-        try {
+        try (InputStream inputStream = resourceResolver.getInputStreamFromExternalReference()) {
             if (securePart.getTransforms() != null) {
                 signaturePartDef.setExcludeVisibleC14Nprefixes(true);
                 Transformer transformer = buildTransformerChain(digestOutputStream, signaturePartDef, null);
