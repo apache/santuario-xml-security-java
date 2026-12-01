@@ -232,6 +232,10 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                         getSecurityToken(inputProcessorChain, xmlSecStartElement, encryptedDataType);
                 handleSecurityToken(inboundSecurityToken, inputProcessorChain.getSecurityContext(), encryptedDataType);
 
+                if (encryptedDataType.getEncryptionMethod() == null
+                    || encryptedDataType.getEncryptionMethod().getAlgorithm() == null) {
+                    throw new XMLSecurityException("stax.encryption.noEncDataAlgo");
+                }
                 final String algorithmURI = encryptedDataType.getEncryptionMethod().getAlgorithm();
                 final int ivLength = JCEMapper.getIVLengthFromURI(algorithmURI) / 8;
                 Cipher symCipher = getCipher(algorithmURI);
