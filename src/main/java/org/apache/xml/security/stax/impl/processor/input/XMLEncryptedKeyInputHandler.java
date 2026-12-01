@@ -94,7 +94,8 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                        final XMLSecEvent responsibleXMLSecStartXMLEvent,
                        final XMLSecurityProperties securityProperties) throws XMLSecurityException {
 
-        if (encryptedKeyType.getEncryptionMethod() == null) {
+        if (encryptedKeyType.getEncryptionMethod() == null
+            || encryptedKeyType.getEncryptionMethod().getAlgorithm() == null) {
             throw new XMLSecurityException("stax.encryption.noEncAlgo");
         }
 
@@ -213,6 +214,10 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                                     inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
 
                                     jceDigestAlgorithm = JCEMapper.translateURItoJCEID(digestMethodType.getAlgorithm());
+                                    if (jceDigestAlgorithm == null) {
+                                        throw new XMLSecurityException("algorithms.NoSuchMap",
+                                                                       new Object[] {digestMethodType.getAlgorithm()});
+                                    }
                                 }
 
                                 PSource.PSpecified pSource = PSource.PSpecified.DEFAULT;
@@ -227,6 +232,10 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                                         XMLSecurityUtils.getQNameType(encryptedKeyType.getEncryptionMethod().getContent(), XMLSecurityConstants.TAG_xenc11_MGF);
                                 if (mgfType != null) {
                                     String jceMGFAlgorithm = JCEMapper.translateURItoJCEID(mgfType.getAlgorithm());
+                                    if (jceMGFAlgorithm == null) {
+                                        throw new XMLSecurityException("algorithms.NoSuchMap",
+                                                                       new Object[] {mgfType.getAlgorithm()});
+                                    }
                                     mgfParameterSpec = new MGF1ParameterSpec(jceMGFAlgorithm);
                                 }
                                 OAEPParameterSpec oaepParameterSpec = new OAEPParameterSpec(jceDigestAlgorithm, "MGF1", mgfParameterSpec, pSource);

@@ -52,8 +52,8 @@ public final class SignatureAlgorithmFactory {
             return new HMACSignatureAlgorithm(jceName, jceProvider);
         } else if ("Signature".equalsIgnoreCase(algorithmClass)) {
             return new PKISignatureAlgorithm(jceName, jceProvider);
-        } else {
-            return null;
         }
+        //for example a digest or encryption algorithm used as a SignatureMethod
+        throw new XMLSecurityException("algorithms.NoSuchAlgorithmNoEx", new Object[] {algoURI});
     }
 }
