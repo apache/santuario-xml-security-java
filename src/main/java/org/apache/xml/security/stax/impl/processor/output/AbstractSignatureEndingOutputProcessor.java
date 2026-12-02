@@ -330,7 +330,10 @@ public abstract class AbstractSignatureEndingOutputProcessor extends AbstractBuf
             if (getSecurityProperties().isAddExcC14NInclusivePrefixes() &&
                     XMLSecurityConstants.NS_C14N_EXCL.equals(canonicalizationAlgorithm)) {
 
-                Set<String> prefixSet = XMLSecurityUtils.getExcC14NInclusiveNamespacePrefixes(xmlSecStartElement, false);
+                //the namespaces declared on the ancestors of the element the Signature is inserted into,
+                //as WSS4J does for the security header
+                Set<String> prefixSet = XMLSecurityUtils.getExcC14NInclusiveNamespacePrefixes(
+                    xmlSecStartElement != null ? xmlSecStartElement.getParentXMLSecStartElement() : null, false);
                 StringBuilder prefixes = new StringBuilder();
                 for (String prefix : prefixSet) {
                     if (prefixes.length() != 0) {
