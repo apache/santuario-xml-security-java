@@ -245,11 +245,14 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
                 //resolve the prefixes now: by the time the canonicalizer sees the element, it may no
                 //longer know its ancestors (output processors can pass events on through sub chains)
                 Map<String, String> namespacesInScope = new HashMap<>();
-                for (String prefix : prefixSet) {
-                    String namespaceURI =
-                        xmlSecStartElement.getNamespaceURI("#default".equals(prefix) ? "" : prefix);
-                    if (namespaceURI != null) {
-                        namespacesInScope.put(prefix, namespaceURI);
+                //xmlSecStartElement is null for an external reference, which has no prefixes
+                if (xmlSecStartElement != null) {
+                    for (String prefix : prefixSet) {
+                        String namespaceURI =
+                            xmlSecStartElement.getNamespaceURI("#default".equals(prefix) ? "" : prefix);
+                        if (namespaceURI != null) {
+                            namespacesInScope.put(prefix, namespaceURI);
+                        }
                     }
                 }
                 transformerProperties.put(
