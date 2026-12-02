@@ -408,6 +408,12 @@ public class XMLSecurityUtils {
         return tokenSecurityEvent;
     }
 
+    /**
+     * Returns the prefixes of the namespaces that the ancestors of the given element declare, for
+     * the PrefixList of an exclusive canonicalization InclusiveNamespaces element ("#default" for
+     * the default namespace). With excludeVisible, the prefixes that the element itself visibly
+     * uses or declares are left out, because exclusive canonicalization outputs them anyway.
+     */
     public static Set<String> getExcC14NInclusiveNamespacePrefixes(XMLSecStartElement xmlSecStartElement, boolean excludeVisible) {
 
         if (xmlSecStartElement == null) {
@@ -415,41 +421,33 @@ public class XMLSecurityUtils {
         }
         Set<String> prefixes = new TreeSet<>();
 
-        XMLSecStartElement parentXMXmlSecStartElement = xmlSecStartElement.getParentXMLSecStartElement();
-        if (parentXMXmlSecStartElement != null) {
-            List<XMLSecNamespace> onElementDeclaredNamespaces = parentXMXmlSecStartElement.getOnElementDeclaredNamespaces();
+        XMLSecStartElement parentXMLSecStartElement = xmlSecStartElement.getParentXMLSecStartElement();
+        if (parentXMLSecStartElement != null) {
+            //all namespaces declared on the ancestors, the parent included
             List<XMLSecNamespace> xmlSecNamespaces = new ArrayList<>();
-            parentXMXmlSecStartElement.getNamespacesFromCurrentScope(xmlSecNamespaces);
-            xmlSecNamespaces = xmlSecNamespaces.subList(0, xmlSecNamespaces.size() - onElementDeclaredNamespaces.size());
-
-            //reverse iteration -> From current element namespaces to parent namespaces
-            for (int i = xmlSecNamespaces.size() - 1; i >= 0; i--) {
-                XMLSecNamespace xmlSecNamespace = xmlSecNamespaces.get(i);
-                String prefix = xmlSecNamespace.getPrefix();
-                if (prefix == null || prefix.isEmpty()) {
-                    prefixes.add("#default");
-                } else {
-                    prefixes.add(xmlSecNamespace.getPrefix());
-                }
+            parentXMLSecStartElement.getNamespacesFromCurrentScope(xmlSecNamespaces);
+            for (XMLSecNamespace xmlSecNamespace : xmlSecNamespaces) {
+                prefixes.add(toInclusivePrefix(xmlSecNamespace.getPrefix()));
             }
 
             if (excludeVisible) {
-                for (XMLSecNamespace xmlSecNamespace : onElementDeclaredNamespaces) {
-                    String prefix = xmlSecNamespace.getPrefix();
-                    if (prefix == null || prefix.isEmpty()) {
-                        prefixes.remove("#default");
-                    } else {
+                for (XMLSecNamespace xmlSecNamespace : xmlSecStartElement.getOnElementDeclaredNamespaces()) {
+                    prefixes.remove(toInclusivePrefix(xmlSecNamespace.getPrefix()));
+                }
+                for (XMLSecAttribute xmlSecAttribute : xmlSecStartElement.getOnElementDeclaredAttributes()) {
+                    String prefix = xmlSecAttribute.getName().getPrefix();
+                    if (prefix != null && !prefix.isEmpty()) {
                         prefixes.remove(prefix);
                     }
                 }
-                if (xmlSecStartElement.getName().getPrefix() == null || xmlSecStartElement.getName().getPrefix().isEmpty()) {
-                    prefixes.remove("#default");
-                } else {
-                    prefixes.remove(xmlSecStartElement.getName().getPrefix());
-                }
+                prefixes.remove(toInclusivePrefix(xmlSecStartElement.getName().getPrefix()));
             }
         }
         return prefixes;
+    }
+
+    private static String toInclusivePrefix(String prefix) {
+        return prefix == null || prefix.isEmpty() ? "#default" : prefix;
     }
 
     public static void copy(InputStream inputStream, OutputStream outputStream) throws IOException {
