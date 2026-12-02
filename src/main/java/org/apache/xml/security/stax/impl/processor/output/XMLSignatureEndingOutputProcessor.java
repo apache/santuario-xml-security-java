@@ -215,7 +215,11 @@ public class XMLSignatureEndingOutputProcessor extends AbstractSignatureEndingOu
                 attributes.add(createAttribute(XMLSecurityConstants.ATT_NULL_Algorithm, transform));
                 createStartElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsig_Transform, false, attributes);
 
-                if (getSecurityProperties().isAddExcC14NInclusivePrefixes()) {
+                //only an exclusive canonicalization Transform takes a PrefixList, and the signer only
+                //computes one for exclusive canonicalization without comments
+                if (getSecurityProperties().isAddExcC14NInclusivePrefixes()
+                    && XMLSecurityConstants.NS_C14N_EXCL_OMIT_COMMENTS.equals(transform)
+                    && signaturePartDef.getInclusiveNamespacesPrefixes() != null) {
                     attributes = new ArrayList<>(1);
                     attributes.add(createAttribute(XMLSecurityConstants.ATT_NULL_PrefixList, signaturePartDef.getInclusiveNamespacesPrefixes()));
                     createStartElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_c14nExcl_InclusiveNamespaces, true, attributes);
