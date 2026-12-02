@@ -20,6 +20,7 @@ package org.apache.xml.security.stax.impl.transformer.canonicalizer;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,9 +37,17 @@ public abstract class Canonicalizer20010315_Excl extends CanonicalizerBase {
 
     public static final String INCLUSIVE_NAMESPACES_PREFIX_LIST = "inclusiveNamespacePrefixList";
     public static final String PROPAGATE_DEFAULT_NAMESPACE = "propagateDefaultNamespace";
+    /**
+     * Optional map from the inclusive prefixes ("#default" for the default namespace) to the namespace
+     * URIs in scope where the canonicalization starts. Used when a prefix cannot be resolved from the
+     * element itself, for example when an output processor passed the events on through a sub chain,
+     * which resets their parent elements.
+     */
+    public static final String INCLUSIVE_NAMESPACES_IN_SCOPE = "inclusiveNamespacesInScope";
 
     protected List<String> inclusiveNamespaces;
     protected boolean propagateDefaultNamespace = false;
+    protected Map<String, String> inclusiveNamespacesInScope;
 
     public Canonicalizer20010315_Excl(boolean includeComments) {
         super(includeComments);
@@ -48,6 +57,14 @@ public abstract class Canonicalizer20010315_Excl extends CanonicalizerBase {
     @SuppressWarnings("unchecked")
     public void setProperties(Map<String, Object> properties) throws XMLSecurityException {
         this.inclusiveNamespaces = getPrefixList((List<String>)properties.get(INCLUSIVE_NAMESPACES_PREFIX_LIST));
+        Map<String, String> namespacesInScope = (Map<String, String>)properties.get(INCLUSIVE_NAMESPACES_IN_SCOPE);
+        if (namespacesInScope != null) {
+            this.inclusiveNamespacesInScope = new HashMap<>();
+            for (Map.Entry<String, String> entry : namespacesInScope.entrySet()) {
+                String prefix = "#default".equals(entry.getKey()) ? "" : entry.getKey();
+                this.inclusiveNamespacesInScope.put(prefix, entry.getValue());
+            }
+        }
         Boolean propagateDfltNs = (Boolean)properties.get(PROPAGATE_DEFAULT_NAMESPACE);
         if (propagateDfltNs != null) {
             propagateDefaultNamespace = propagateDfltNs;
@@ -114,6 +131,9 @@ public abstract class Canonicalizer20010315_Excl extends CanonicalizerBase {
             for (int i = 0; i < inclusiveNamespaces.size(); i++) {
                 final String prefix = inclusiveNamespaces.get(i);
                 String ns = xmlSecStartElement.getNamespaceURI(prefix);
+                if (ns == null && inclusiveNamespacesInScope != null) {
+                    ns = inclusiveNamespacesInScope.get(prefix);
+                }
                 if (ns == null && prefix.isEmpty()) {
                     ns = "";
                 } else if (ns == null) {
