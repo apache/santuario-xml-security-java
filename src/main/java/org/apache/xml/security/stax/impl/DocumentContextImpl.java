@@ -20,7 +20,8 @@ package org.apache.xml.security.stax.impl;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -31,13 +32,70 @@ import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 /**
  * A concrete DocumentContext Implementation
  *
+ * The signed and encrypted regions the document is currently in are kept per key (the processor
+ * that opened the region), so that regions opened with the same processor index cannot overwrite or
+ * remove each other. A clone shares them with the original: sub chains work on the same document.
  */
 public class DocumentContextImpl implements DocumentContext, Cloneable {
 
+    private static final Comparator<ProtectedRegion> REGION_ORDER =
+        Comparator.comparingInt((ProtectedRegion region) -> region.index).thenComparingLong(region -> region.sequence);
+
     private String encoding;
     private String baseURI;
-    private final Map<Integer, XMLSecurityConstants.ContentType> contentTypeMap = new TreeMap<>();
-    private final Map<Object, Integer> processorToIndexMap = new HashMap<>();
+    //shared with clones
+    private final ProtectedRegions protectedRegions = new ProtectedRegions();
+
+    /**
+     * The regions by the key that opened them, with the number of open signed and encrypted regions
+     * so that isInSignedContent() and isInEncryptedContent(), which run for every event, need no lock.
+     */
+    private static final class ProtectedRegions {
+        private final Map<Object, ProtectedRegion> regions = new IdentityHashMap<>();
+        private long sequence;
+        private volatile int signedRegions;
+        private volatile int encryptedRegions;
+
+        synchronized void put(Object key, int index, XMLSecurityConstants.ContentType contentType) {
+            //registering the same key again replaces its region rather than leaving the old one behind
+            ProtectedRegion previous = regions.put(key, new ProtectedRegion(index, sequence++, contentType));
+            count(previous, -1);
+            count(regions.get(key), 1);
+        }
+
+        synchronized void remove(Object key) {
+            count(regions.remove(key), -1);
+        }
+
+        private void count(ProtectedRegion region, int delta) {
+            if (region == null) {
+                return;
+            }
+            if (region.contentType == XMLSecurityConstants.ContentType.SIGNATURE) {
+                signedRegions += delta;
+            } else if (region.contentType == XMLSecurityConstants.ContentType.ENCRYPTION) {
+                encryptedRegions += delta;
+            }
+        }
+
+        synchronized List<ProtectedRegion> sorted() {
+            List<ProtectedRegion> sortedRegions = new ArrayList<>(regions.values());
+            sortedRegions.sort(REGION_ORDER);
+            return sortedRegions;
+        }
+    }
+
+    private static final class ProtectedRegion {
+        private final int index;
+        private final long sequence;
+        private final XMLSecurityConstants.ContentType contentType;
+
+        ProtectedRegion(int index, long sequence, XMLSecurityConstants.ContentType contentType) {
+            this.index = index;
+            this.sequence = sequence;
+            this.contentType = contentType;
+        }
+    }
 
     @Override
     public String getEncoding() {
@@ -57,64 +115,79 @@ public class DocumentContextImpl implements DocumentContext, Cloneable {
         this.baseURI = baseURI;
     }
 
-    @Override
-    public synchronized void setIsInEncryptedContent(int index, Object key) {
-        contentTypeMap.put(index, XMLSecurityConstants.ContentType.ENCRYPTION);
-        processorToIndexMap.put(key, index);
+    private void setIsInContent(int index, Object key, XMLSecurityConstants.ContentType contentType) {
+        protectedRegions.put(key, index, contentType);
+    }
+
+    private void unsetIsInContent(Object key) {
+        protectedRegions.remove(key);
+    }
+
+    private List<ProtectedRegion> getSortedRegions() {
+        return protectedRegions.sorted();
     }
 
     @Override
-    public synchronized void unsetIsInEncryptedContent(Object key) {
-        Integer index = processorToIndexMap.remove(key);
-        if (index != null) {
-            contentTypeMap.remove(index);
-        }
+    public void setIsInEncryptedContent(int index, Object key) {
+        setIsInContent(index, key, XMLSecurityConstants.ContentType.ENCRYPTION);
+    }
+
+    @Override
+    public void unsetIsInEncryptedContent(Object key) {
+        unsetIsInContent(key);
     }
 
     @Override
     public boolean isInEncryptedContent() {
-        return contentTypeMap.containsValue(XMLSecurityConstants.ContentType.ENCRYPTION);
+        return protectedRegions.encryptedRegions > 0;
     }
 
     @Override
-    public synchronized void setIsInSignedContent(int index, Object key) {
-        contentTypeMap.put(index, XMLSecurityConstants.ContentType.SIGNATURE);
-        processorToIndexMap.put(key, index);
+    public void setIsInSignedContent(int index, Object key) {
+        setIsInContent(index, key, XMLSecurityConstants.ContentType.SIGNATURE);
     }
 
     @Override
-    public synchronized void unsetIsInSignedContent(Object key) {
-        Integer index = processorToIndexMap.remove(key);
-        if (index != null) {
-            contentTypeMap.remove(index);
-        }
+    public void unsetIsInSignedContent(Object key) {
+        unsetIsInContent(key);
     }
 
     @Override
     public boolean isInSignedContent() {
-        return contentTypeMap.containsValue(XMLSecurityConstants.ContentType.SIGNATURE);
+        return protectedRegions.signedRegions > 0;
     }
 
     @Override
     public List<XMLSecurityConstants.ContentType> getProtectionOrder() {
-        return new ArrayList<>(contentTypeMap.values());
+        List<XMLSecurityConstants.ContentType> protectionOrder = new ArrayList<>();
+        for (ProtectedRegion region : getSortedRegions()) {
+            protectionOrder.add(region.contentType);
+        }
+        return protectionOrder;
     }
 
+    /**
+     * Returns the content types of the current regions by processor index. Where regions share an
+     * index, only the one opened last is included; use getProtectionOrder() for all of them.
+     */
     @Override
     public Map<Integer, XMLSecurityConstants.ContentType> getContentTypeMap() {
+        Map<Integer, XMLSecurityConstants.ContentType> contentTypeMap = new TreeMap<>();
+        for (ProtectedRegion region : getSortedRegions()) {
+            contentTypeMap.put(region.index, region.contentType);
+        }
         return Collections.unmodifiableMap(contentTypeMap);
     }
 
     protected void setContentTypeMap(Map<Integer, XMLSecurityConstants.ContentType> contentTypeMap) {
-        this.contentTypeMap.putAll(contentTypeMap);
+        for (Map.Entry<Integer, XMLSecurityConstants.ContentType> entry : contentTypeMap.entrySet()) {
+            setIsInContent(entry.getKey(), new Object(), entry.getValue());
+        }
     }
 
     @Override
     public DocumentContextImpl clone() throws CloneNotSupportedException {
-        DocumentContextImpl documentContext = (DocumentContextImpl)super.clone();
-        documentContext.setEncoding(this.encoding);
-        documentContext.setBaseURI(this.baseURI);
-        documentContext.setContentTypeMap(getContentTypeMap());
-        return documentContext;
+        //the clone shares the protected regions with this context
+        return (DocumentContextImpl)super.clone();
     }
 }
