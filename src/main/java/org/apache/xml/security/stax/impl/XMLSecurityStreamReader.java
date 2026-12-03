@@ -97,6 +97,8 @@ public class XMLSecurityStreamReader implements XMLStreamReader {
                 standalone = startDocument.isStandalone();
                 standaloneSet = startDocument.standaloneSet();
                 if (skipDocumentEvents) {
+                    //the chain must start at the first processor again for the next event
+                    inputProcessorChain.reset();
                     currentXMLSecEvent = inputProcessorChain.processEvent();
                     eventType = currentXMLSecEvent.getEventType();
                 }
