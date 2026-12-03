@@ -28,9 +28,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import javax.xml.namespace.QName;
 import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.events.Attribute;
 
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.stax.config.Init;
@@ -58,6 +60,22 @@ class TransformEnvelopedSignatureTest {
                 this.getClass());
         this.xmlInputFactory = XMLInputFactory.newInstance();
         this.xmlInputFactory.setEventAllocator(new XMLSecEventAllocator());
+        this.enclosingSignatureMarked = false;
+    }
+
+    private boolean enclosingSignatureMarked;
+
+    /**
+     * The transform only removes the ds:Signature element it is told encloses the Reference. In these
+     * tests that is the first one, as the reference verifier would tell it.
+     */
+    private void markEnclosingSignature(TransformEnvelopedSignature transform, XMLSecEvent xmlSecEvent)
+            throws XMLSecurityException {
+        if (!enclosingSignatureMarked && xmlSecEvent.isStartElement()
+            && XMLSecurityConstants.TAG_dsig_Signature.equals(xmlSecEvent.asStartElement().getName())) {
+            transform.setProperties(Map.of(TransformEnvelopedSignature.ENCLOSING_SIGNATURE, xmlSecEvent.asStartElement()));
+            enclosingSignatureMarked = true;
+        }
     }
 
     @Test
@@ -107,6 +125,7 @@ class TransformEnvelopedSignatureTest {
 
         while (xmlSecEventReader.hasNext()) {
             XMLSecEvent xmlSecEvent = (XMLSecEvent) xmlSecEventReader.nextEvent();
+            markEnclosingSignature(transformEnvelopedSignature, xmlSecEvent);
             transformEnvelopedSignature.transform(xmlSecEvent);
         }
 
@@ -166,6 +185,7 @@ class TransformEnvelopedSignatureTest {
 
         while (xmlSecEventReader.hasNext()) {
             XMLSecEvent xmlSecEvent = (XMLSecEvent) xmlSecEventReader.nextEvent();
+            markEnclosingSignature(transformEnvelopedSignature, xmlSecEvent);
             transformEnvelopedSignature.transform(xmlSecEvent);
         }
 
@@ -187,6 +207,7 @@ class TransformEnvelopedSignatureTest {
 
         while (xmlSecEventReader.hasNext()) {
             XMLSecEvent xmlSecEvent = (XMLSecEvent) xmlSecEventReader.nextEvent();
+            markEnclosingSignature(transformEnvelopedSignature, xmlSecEvent);
             transformEnvelopedSignature.transform(xmlSecEvent);
         }
 
@@ -243,10 +264,90 @@ class TransformEnvelopedSignatureTest {
         XMLEventReader xmlSecEventReader = xmlInputFactory.createXMLEventReader(
             new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         while (xmlSecEventReader.hasNext()) {
-            transformEnvelopedSignature.transform((XMLSecEvent) xmlSecEventReader.nextEvent());
+            XMLSecEvent xmlSecEvent = (XMLSecEvent) xmlSecEventReader.nextEvent();
+            markEnclosingSignature(transformEnvelopedSignature, xmlSecEvent);
+            transformEnvelopedSignature.transform(xmlSecEvent);
         }
         transformEnvelopedSignature.doFinal();
 
         assertEquals(List.of("root", "a", "b"), startElements);
+    }
+
+    private static final String TWO_SIGNATURES =
+        "<root xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><data/>"
+        + "<ds:Signature Id=\"other\"><content/></ds:Signature>"
+        + "<ds:Signature Id=\"enclosing\"><ds:SignedInfo/></ds:Signature>"
+        + "</root>";
+
+    /**
+     * A ds:Signature element other than the enclosing one is signed content and must be kept.
+     */
+    @Test
+    void testOtherSignatureKept() throws Exception {
+        assertEquals(List.of("root", "data", "Signature", "content"), transformTwoSignatures("enclosing"));
+    }
+
+    /**
+     * Without the enclosing Signature, no ds:Signature element is removed.
+     */
+    @Test
+    void testNothingRemovedWithoutEnclosingSignature() throws Exception {
+        assertEquals(List.of("root", "data", "Signature", "content", "Signature", "SignedInfo"),
+            transformTwoSignatures(null));
+    }
+
+    private List<String> transformTwoSignatures(String enclosingId) throws Exception {
+        TransformEnvelopedSignature transformEnvelopedSignature = new TransformEnvelopedSignature();
+        final List<String> startElements = new ArrayList<>();
+        transformEnvelopedSignature.setTransformer(new Transformer() {
+            @Override
+            public void setOutputStream(OutputStream outputStream) {
+            }
+
+            @Override
+            public void setTransformer(Transformer transformer) {
+            }
+
+            @Override
+            public void setProperties(Map<String, Object> properties) {
+            }
+
+            @Override
+            public XMLSecurityConstants.TransformMethod getPreferredTransformMethod(XMLSecurityConstants.TransformMethod forInput) {
+                return XMLSecurityConstants.TransformMethod.XMLSecEvent;
+            }
+
+            @Override
+            public void transform(XMLSecEvent xmlSecEvent) {
+                if (xmlSecEvent.isStartElement()) {
+                    startElements.add(xmlSecEvent.asStartElement().getName().getLocalPart());
+                }
+            }
+
+            @Override
+            public void transform(InputStream inputStream) {
+                fail("unexpected call to transform(InputStream");
+            }
+
+            @Override
+            public void doFinal() {
+            }
+        });
+
+        XMLEventReader xmlSecEventReader = xmlInputFactory.createXMLEventReader(
+            new ByteArrayInputStream(TWO_SIGNATURES.getBytes(StandardCharsets.UTF_8)));
+        while (xmlSecEventReader.hasNext()) {
+            XMLSecEvent xmlSecEvent = (XMLSecEvent) xmlSecEventReader.nextEvent();
+            if (enclosingId != null && xmlSecEvent.isStartElement()) {
+                Attribute id = xmlSecEvent.asStartElement().getAttributeByName(new QName("Id"));
+                if (id != null && enclosingId.equals(id.getValue())) {
+                    transformEnvelopedSignature.setProperties(
+                        Map.of(TransformEnvelopedSignature.ENCLOSING_SIGNATURE, xmlSecEvent.asStartElement()));
+                }
+            }
+            transformEnvelopedSignature.transform(xmlSecEvent);
+        }
+        transformEnvelopedSignature.doFinal();
+        return startElements;
     }
 }

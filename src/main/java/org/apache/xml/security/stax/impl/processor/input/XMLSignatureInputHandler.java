@@ -25,6 +25,7 @@ import org.apache.xml.security.stax.ext.InputProcessorChain;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
 import org.apache.xml.security.stax.ext.XMLSecurityUtils;
+import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
 import org.apache.xml.security.stax.securityEvent.AlgorithmSuiteSecurityEvent;
 import org.apache.xml.security.stax.securityEvent.SignatureValueSecurityEvent;
 import org.apache.xml.security.stax.securityEvent.TokenSecurityEvent;
@@ -62,10 +63,21 @@ public class XMLSignatureInputHandler extends AbstractSignatureInputHandler {
     protected void addSignatureReferenceInputProcessorToChain(
             InputProcessorChain inputProcessorChain, XMLSecurityProperties securityProperties,
             SignatureType signatureType, InboundSecurityToken inboundSecurityToken) throws XMLSecurityException {
+        addSignatureReferenceInputProcessorToChain(
+            inputProcessorChain, securityProperties, signatureType, inboundSecurityToken, null);
+    }
+
+    @Override
+    protected void addSignatureReferenceInputProcessorToChain(
+            InputProcessorChain inputProcessorChain, XMLSecurityProperties securityProperties,
+            SignatureType signatureType, InboundSecurityToken inboundSecurityToken,
+            XMLSecStartElement signatureStartElement) throws XMLSecurityException {
         //add processors to verify references
-        inputProcessorChain.addProcessor(
+        XMLSignatureReferenceVerifyInputProcessor referenceVerifyInputProcessor =
                 new XMLSignatureReferenceVerifyInputProcessor(
-                        inputProcessorChain, signatureType, inboundSecurityToken, securityProperties));
+                        inputProcessorChain, signatureType, inboundSecurityToken, securityProperties);
+        referenceVerifyInputProcessor.setSignatureStartElement(signatureStartElement);
+        inputProcessorChain.addProcessor(referenceVerifyInputProcessor);
     }
 
     public class XMLSignatureVerifier extends SignatureVerifier {

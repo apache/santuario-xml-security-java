@@ -19,19 +19,41 @@
 package org.apache.xml.security.stax.impl.transformer;
 
 import java.io.InputStream;
+import java.util.Map;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 
+import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.stax.XMLSecEvent;
+import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
 
 /**
+ * The enveloped signature transform removes the ds:Signature element that contains the Reference
+ * it is a transform of, and nothing else. Which element that is must be set with the
+ * ENCLOSING_SIGNATURE property; without it, no element is removed.
  */
 public class TransformEnvelopedSignature extends TransformIdentity {
 
-    // depth within a ds:Signature element being removed; 0 when outside one
+    /**
+     * The XMLSecStartElement of the ds:Signature element that contains the Reference.
+     */
+    public static final String ENCLOSING_SIGNATURE = "enclosingSignature";
+
+    private XMLSecStartElement enclosingSignature;
+    // depth within the ds:Signature element being removed; 0 when outside it
     private int depthInSignature;
+
+    @Override
+    public void setProperties(Map<String, Object> properties) throws XMLSecurityException {
+        for (String key : properties.keySet()) {
+            if (!ENCLOSING_SIGNATURE.equals(key)) {
+                throw new UnsupportedOperationException("no properties supported");
+            }
+        }
+        this.enclosingSignature = (XMLSecStartElement) properties.get(ENCLOSING_SIGNATURE);
+    }
 
     @Override
     public XMLSecurityConstants.TransformMethod getPreferredTransformMethod(XMLSecurityConstants.TransformMethod forInput) {
@@ -49,7 +71,7 @@ public class TransformEnvelopedSignature extends TransformIdentity {
     public void transform(XMLSecEvent xmlSecEvent) throws XMLStreamException {
         int eventType = xmlSecEvent.getEventType();
         if (depthInSignature > 0) {
-            // inside a removed Signature: drop everything, including any nested elements
+            // inside the removed Signature: drop everything, including any nested elements
             // (and nested Signature elements) until its own end tag
             if (XMLStreamConstants.START_ELEMENT == eventType) {
                 depthInSignature++;
@@ -58,7 +80,10 @@ public class TransformEnvelopedSignature extends TransformIdentity {
             }
             return;
         }
-        if (XMLStreamConstants.START_ELEMENT == eventType
+        // only the enclosing Signature is removed: any other ds:Signature element is part of the
+        // signed content
+        if (XMLStreamConstants.START_ELEMENT == eventType && enclosingSignature != null
+            && xmlSecEvent == enclosingSignature
             && XMLSecurityConstants.TAG_dsig_Signature.equals(xmlSecEvent.asStartElement().getName())) {
             depthInSignature = 1;
             return;
