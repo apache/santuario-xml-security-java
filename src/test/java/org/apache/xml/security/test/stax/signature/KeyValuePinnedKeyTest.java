@@ -21,6 +21,7 @@ package org.apache.xml.security.test.stax.signature;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
@@ -28,6 +29,7 @@ import java.security.Key;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.RSAPublicKey;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,16 +40,21 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
+import org.apache.xml.security.keys.content.X509Data;
 import org.apache.xml.security.signature.XMLSignature;
 import org.apache.xml.security.stax.ext.InboundXMLSec;
 import org.apache.xml.security.stax.ext.XMLSec;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
+import org.apache.xml.security.stax.securityEvent.SecurityEventConstants;
+import org.apache.xml.security.stax.securityEvent.X509TokenSecurityEvent;
 import org.apache.xml.security.test.XmlSecTestEnvironment;
 import org.apache.xml.security.test.stax.utils.StAX2DOM;
 import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -59,18 +66,24 @@ class KeyValuePinnedKeyTest extends AbstractSignatureVerificationTest {
     private final TransformerFactory transformerFactory = TransformerFactory.newInstance();
 
     private byte[] signWithKeyValue(KeyPair signingKeyPair) throws Exception {
-        return sign(signingKeyPair, null);
+        return sign(signingKeyPair, (X509Certificate[]) null);
     }
 
-    private byte[] sign(KeyPair signingKeyPair, X509Certificate cert) throws Exception {
+    private byte[] sign(KeyPair signingKeyPair, X509Certificate... certs) throws Exception {
         Document document = XMLUtils.readResource("ie/baltimore/merlin-examples/merlin-xmlenc-five/plaintext.xml",
             getClass().getClassLoader(), false);
         List<String> localNames = new ArrayList<>();
         localNames.add("PaymentInfo");
         XMLSignature sig = signUsingDOM(
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", document, localNames, signingKeyPair.getPrivate());
-        if (cert != null) {
-            sig.addKeyInfo(cert);
+        if (certs != null && certs.length == 1) {
+            sig.addKeyInfo(certs[0]);
+        } else if (certs != null && certs.length > 1) {
+            X509Data x509Data = new X509Data(document);
+            for (X509Certificate cert : certs) {
+                x509Data.addCertificate(cert);
+            }
+            sig.getKeyInfo().add(x509Data);
         } else {
             sig.addKeyInfo(signingKeyPair.getPublic());
         }
@@ -81,12 +94,24 @@ class KeyValuePinnedKeyTest extends AbstractSignatureVerificationTest {
     }
 
     private void verify(byte[] signed, Key pinnedKey) throws Exception {
+        verify(signed, pinnedKey, null);
+    }
+
+    private void verify(byte[] signed, Key pinnedKey, TestSecurityEventListener listener) throws Exception {
         XMLSecurityProperties properties = new XMLSecurityProperties();
         properties.setSignatureVerificationKey(pinnedKey);
         InboundXMLSec inboundXMLSec = XMLSec.getInboundWSSec(properties);
         XMLStreamReader xmlStreamReader = xmlInputFactory.createXMLStreamReader(new ByteArrayInputStream(signed));
-        XMLStreamReader securityStreamReader = inboundXMLSec.processInMessage(xmlStreamReader, null, null);
+        XMLStreamReader securityStreamReader = inboundXMLSec.processInMessage(xmlStreamReader, null, listener);
         StAX2DOM.readDoc(securityStreamReader);
+    }
+
+    private X509Certificate getReceiverCertificate() throws Exception {
+        KeyStore receiver = KeyStore.getInstance("JKS");
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("receiver.jks")) {
+            receiver.load(is, "default".toCharArray());
+        }
+        return (X509Certificate) receiver.getCertificate("receiver");
     }
 
     /**
@@ -166,5 +191,96 @@ class KeyValuePinnedKeyTest extends AbstractSignatureVerificationTest {
 
         byte[] signed = sign(new KeyPair(signerCert.getPublicKey(), signerKey), signerCert);
         verify(signed, signerCert.getPublicKey());
+    }
+
+    /**
+     * With a pinned key, the certificate that contains that key need not be the first one in
+     * the X509Data (for example a chain with the CA certificate first). It is the one reported.
+     */
+    @Test
+    void testMatchingCertificateAfterOtherCertificateAcceptedWhenKeyPinned() throws Exception {
+        KeyStore transmitter = XmlSecTestEnvironment.getTransmitterKeyStore();
+        X509Certificate signerCert = (X509Certificate) transmitter.getCertificate("transmitter");
+        PrivateKey signerKey = (PrivateKey) transmitter.getKey("transmitter",
+            XmlSecTestEnvironment.TRANSMITTER_KS_PASSWORD.toCharArray());
+        X509Certificate otherCert = getReceiverCertificate();
+
+        byte[] signed = sign(new KeyPair(signerCert.getPublicKey(), signerKey), otherCert, signerCert);
+        TestSecurityEventListener listener = new TestSecurityEventListener();
+        verify(signed, signerCert.getPublicKey(), listener);
+
+        X509TokenSecurityEvent tokenEvent = listener.getSecurityEvent(SecurityEventConstants.X509Token);
+        assertNotNull(tokenEvent);
+        X509Certificate[] reported = tokenEvent.getSecurityToken().getX509Certificates();
+        assertEquals(signerCert, reported[0]);
+    }
+
+    /**
+     * With a pinned key, several certificates none of which contains that key are rejected.
+     */
+    @Test
+    void testOtherCertificatesRejectedWhenKeyPinned() throws Exception {
+        KeyStore transmitter = XmlSecTestEnvironment.getTransmitterKeyStore();
+        X509Certificate signerCert = (X509Certificate) transmitter.getCertificate("transmitter");
+        PrivateKey signerKey = (PrivateKey) transmitter.getKey("transmitter",
+            XmlSecTestEnvironment.TRANSMITTER_KS_PASSWORD.toCharArray());
+        X509Certificate otherCert = getReceiverCertificate();
+
+        byte[] signed = sign(new KeyPair(signerCert.getPublicKey(), signerKey), otherCert, otherCert);
+        assertThrows(XMLStreamException.class, () -> verify(signed, signerCert.getPublicKey()));
+    }
+
+    /**
+     * A pinned key is matched to the certificate by its key material, not only by its encoding,
+     * which some providers (for example for keys held in a hardware token) do not offer.
+     */
+    @Test
+    void testMatchingCertificateAcceptedWhenPinnedKeyHasNoEncoding() throws Exception {
+        KeyStore transmitter = XmlSecTestEnvironment.getTransmitterKeyStore();
+        X509Certificate signerCert = (X509Certificate) transmitter.getCertificate("transmitter");
+        PrivateKey signerKey = (PrivateKey) transmitter.getKey("transmitter",
+            XmlSecTestEnvironment.TRANSMITTER_KS_PASSWORD.toCharArray());
+
+        byte[] signed = sign(new KeyPair(signerCert.getPublicKey(), signerKey), signerCert);
+        verify(signed, new UnencodedRSAPublicKey((RSAPublicKey) signerCert.getPublicKey()));
+    }
+
+    /**
+     * An RSA public key that, like some provider keys, has no encoded form.
+     */
+    private static final class UnencodedRSAPublicKey implements RSAPublicKey {
+        private static final long serialVersionUID = 1L;
+        private final BigInteger modulus;
+        private final BigInteger publicExponent;
+
+        UnencodedRSAPublicKey(RSAPublicKey key) {
+            this.modulus = key.getModulus();
+            this.publicExponent = key.getPublicExponent();
+        }
+
+        @Override
+        public BigInteger getModulus() {
+            return modulus;
+        }
+
+        @Override
+        public BigInteger getPublicExponent() {
+            return publicExponent;
+        }
+
+        @Override
+        public String getAlgorithm() {
+            return "RSA";
+        }
+
+        @Override
+        public String getFormat() {
+            return null;
+        }
+
+        @Override
+        public byte[] getEncoded() {
+            return null;
+        }
     }
 }

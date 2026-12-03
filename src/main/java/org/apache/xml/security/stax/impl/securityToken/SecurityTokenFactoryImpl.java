@@ -25,8 +25,13 @@ import java.security.PublicKey;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.ECParameterSpec;
 import java.util.Arrays;
 import java.util.Map;
+
+import jakarta.xml.bind.JAXBElement;
 
 import org.apache.xml.security.binding.xmldsig.DSAKeyValueType;
 import org.apache.xml.security.binding.xmldsig.KeyInfoType;
@@ -181,15 +186,17 @@ public class SecurityTokenFactoryImpl extends SecurityTokenFactory {
                         XMLSecurityConstants.TAG_dsig_X509Certificate
                 );
         if (certBytes != null) {
-            X509Certificate cert = getCertificateFromBytes(certBytes);
+            X509Certificate cert;
             // With a configured verification key, the signature is verified with that key, but the
             // certificate is still reported in the token and its security event. Do not let the
-            // document attach a certificate for some other key.
+            // document attach a certificate for some other key: report the certificate in the
+            // X509Data that contains the configured key, and reject the KeyInfo if there is none.
             Key verificationKey = securityProperties.getSignatureVerificationKey();
             if (SecurityTokenConstants.KeyUsage_Signature_Verification.equals(keyUsage)
-                && verificationKey instanceof PublicKey
-                && !Arrays.equals(verificationKey.getEncoded(), cert.getPublicKey().getEncoded())) {
-                throw new XMLSecurityException("stax.signatureVerificationKeyCertificateMismatch");
+                && verificationKey instanceof PublicKey) {
+                cert = getCertificateForKey(x509DataType, (PublicKey) verificationKey);
+            } else {
+                cert = getCertificateFromBytes(certBytes);
             }
             TokenType tokenType = SecurityTokenConstants.X509V3Token;
             if (cert.getVersion() == 1) {
@@ -312,6 +319,55 @@ public class SecurityTokenFactoryImpl extends SecurityTokenFactory {
      * @return An X509 certificate
      * @throws XMLSecurityException
      */
+    /**
+     * Returns the first X509Certificate in the X509Data whose public key is the given key.
+     */
+    private static X509Certificate getCertificateForKey(X509DataType x509DataType, PublicKey key)
+            throws XMLSecurityException {
+        for (Object object : x509DataType.getX509IssuerSerialOrX509SKIOrX509SubjectName()) {
+            if (object instanceof JAXBElement) {
+                JAXBElement<?> jaxbElement = (JAXBElement<?>) object;
+                if (XMLSecurityConstants.TAG_dsig_X509Certificate.equals(jaxbElement.getName())) {
+                    X509Certificate cert = getCertificateFromBytes((byte[]) jaxbElement.getValue());
+                    if (isSameKey(key, cert.getPublicKey())) {
+                        return cert;
+                    }
+                }
+            }
+        }
+        throw new XMLSecurityException("stax.signatureVerificationKeyCertificateMismatch");
+    }
+
+    /**
+     * Compares two public keys by their key material rather than only by their encoding, which
+     * differs for the same key between, for example, an RSA and an RSASSA-PSS key, or an EC key
+     * with named and explicit curve parameters, and which some providers do not offer at all.
+     */
+    private static boolean isSameKey(PublicKey key, PublicKey other) {
+        if (key.equals(other)) {
+            return true;
+        }
+        if (key instanceof RSAPublicKey && other instanceof RSAPublicKey) {
+            RSAPublicKey rsaKey = (RSAPublicKey) key;
+            RSAPublicKey otherRsaKey = (RSAPublicKey) other;
+            return rsaKey.getModulus().equals(otherRsaKey.getModulus())
+                && rsaKey.getPublicExponent().equals(otherRsaKey.getPublicExponent());
+        }
+        if (key instanceof ECPublicKey && other instanceof ECPublicKey) {
+            ECPublicKey ecKey = (ECPublicKey) key;
+            ECPublicKey otherEcKey = (ECPublicKey) other;
+            ECParameterSpec params = ecKey.getParams();
+            ECParameterSpec otherParams = otherEcKey.getParams();
+            return ecKey.getW().equals(otherEcKey.getW())
+                && params.getCurve().equals(otherParams.getCurve())
+                && params.getGenerator().equals(otherParams.getGenerator())
+                && params.getOrder().equals(otherParams.getOrder())
+                && params.getCofactor() == otherParams.getCofactor();
+        }
+        byte[] encoded = key.getEncoded();
+        return encoded != null && Arrays.equals(encoded, other.getEncoded());
+    }
+
     private static X509Certificate getCertificateFromBytes(byte[] data)
             throws XMLSecurityException {
         try (InputStream in = new UnsyncByteArrayInputStream(data)) {
