@@ -63,6 +63,7 @@ import org.apache.xml.security.stax.ext.XMLSecurityProperties;
 import org.apache.xml.security.stax.ext.XMLSecurityUtils;
 import org.apache.xml.security.stax.ext.stax.XMLSecEvent;
 import org.apache.xml.security.stax.ext.stax.XMLSecEventFactory;
+import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
 import org.apache.xml.security.stax.impl.algorithms.SignatureAlgorithm;
 import org.apache.xml.security.stax.impl.algorithms.SignatureAlgorithmFactory;
 import org.apache.xml.security.stax.impl.transformer.canonicalizer.Canonicalizer20010315_Excl;
@@ -119,6 +120,20 @@ public abstract class AbstractSignatureInputHandler extends AbstractInputSecurit
             signatureType.setId(IDGenerator.generateID(null));
         }
         InboundSecurityToken inboundSecurityToken = verifySignedInfo(inputProcessorChain, securityProperties, signatureType, eventQueue, index);
+        XMLSecEvent signatureEvent = getResponsibleStartXMLEvent(eventQueue, index);
+        addSignatureReferenceInputProcessorToChain(inputProcessorChain, securityProperties, signatureType,
+            inboundSecurityToken, signatureEvent.isStartElement() ? signatureEvent.asStartElement() : null);
+    }
+
+    /**
+     * Adds the processor that verifies the References of the signature. The start element of the
+     * ds:Signature element is passed so that an enveloped signature transform can remove that
+     * element, and only that element. By default this calls the method without it.
+     */
+    protected void addSignatureReferenceInputProcessorToChain(
+            InputProcessorChain inputProcessorChain, XMLSecurityProperties securityProperties,
+            SignatureType signatureType, InboundSecurityToken inboundSecurityToken,
+            XMLSecStartElement signatureStartElement) throws XMLSecurityException {
         addSignatureReferenceInputProcessorToChain(inputProcessorChain, securityProperties, signatureType, inboundSecurityToken);
     }
 

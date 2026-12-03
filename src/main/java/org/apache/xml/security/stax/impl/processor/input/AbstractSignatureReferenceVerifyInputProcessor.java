@@ -56,6 +56,7 @@ import org.apache.xml.security.stax.ext.XMLSecurityUtils;
 import org.apache.xml.security.stax.ext.stax.XMLSecEndElement;
 import org.apache.xml.security.stax.ext.stax.XMLSecEvent;
 import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
+import org.apache.xml.security.stax.impl.transformer.TransformEnvelopedSignature;
 import org.apache.xml.security.stax.impl.transformer.canonicalizer.Canonicalizer20010315_Excl;
 import org.apache.xml.security.stax.impl.transformer.canonicalizer.Canonicalizer20010315_OmitCommentsTransformer;
 import org.apache.xml.security.stax.impl.util.DigestOutputStream;
@@ -88,6 +89,7 @@ public abstract class AbstractSignatureReferenceVerifyInputProcessor extends Abs
     private final List<KeyValue<ResourceResolver, ReferenceType>> sameDocumentReferences;
     private final List<KeyValue<ResourceResolver, ReferenceType>> externalReferences;
     private final List<ReferenceType> processedReferences;
+    private XMLSecStartElement signatureStartElement;
 
     public AbstractSignatureReferenceVerifyInputProcessor(
             InputProcessorChain inputProcessorChain,
@@ -324,6 +326,18 @@ public abstract class AbstractSignatureReferenceVerifyInputProcessor extends Abs
         return new DigestOutputStream(messageDigest);
     }
 
+    /**
+     * Sets the start element of the ds:Signature element whose References this processor verifies,
+     * which an enveloped signature transform removes. Without it, that transform removes nothing.
+     */
+    public void setSignatureStartElement(XMLSecStartElement signatureStartElement) {
+        this.signatureStartElement = signatureStartElement;
+    }
+
+    public XMLSecStartElement getSignatureStartElement() {
+        return signatureStartElement;
+    }
+
     protected Transformer buildTransformerChain(ReferenceType referenceType, OutputStream outputStream,
                                                 InputProcessorChain inputProcessorChain,
                                                 InternalSignatureReferenceVerifier internalSignatureReferenceVerifier)
@@ -380,6 +394,12 @@ public abstract class AbstractSignatureReferenceVerifyInputProcessor extends Abs
                 transformerProperties.put(
                         Canonicalizer20010315_Excl.INCLUSIVE_NAMESPACES_PREFIX_LIST,
                         inclusiveNamespacesType.getPrefixList());
+            }
+            if (XMLSecurityConstants.NS_XMLDSIG_ENVELOPED_SIGNATURE.equals(algorithm) && signatureStartElement != null) {
+                if (transformerProperties == null) {
+                    transformerProperties = new HashMap<>();
+                }
+                transformerProperties.put(TransformEnvelopedSignature.ENCLOSING_SIGNATURE, signatureStartElement);
             }
 
             if (parentTransformer != null) {
