@@ -46,11 +46,14 @@ import org.apache.xml.security.stax.ext.SecurePart;
 import org.apache.xml.security.stax.ext.Transformer;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.XMLSecurityUtils;
+import org.apache.xml.security.stax.ext.stax.XMLSecAttribute;
 import org.apache.xml.security.stax.ext.stax.XMLSecEvent;
+import org.apache.xml.security.stax.ext.stax.XMLSecNamespace;
 import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
 import org.apache.xml.security.stax.impl.SignaturePartDef;
 import org.apache.xml.security.stax.impl.transformer.TransformIdentity;
 import org.apache.xml.security.stax.impl.transformer.canonicalizer.Canonicalizer20010315_Excl;
+import org.apache.xml.security.stax.impl.transformer.canonicalizer.CanonicalizerBase;
 import org.apache.xml.security.stax.impl.util.DigestOutputStream;
 import org.apache.xml.security.utils.UnsyncBufferedOutputStream;
 import org.apache.xml.security.utils.XMLUtils;
@@ -141,6 +144,13 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
         signaturePartDef.setDigestValue(calculatedDigest);
 
         getSignaturePartDefList().add(signaturePartDef);
+    }
+
+    private static boolean isInclusiveCanonicalization(String transform) {
+        return XMLSecurityConstants.NS_C14N_OMIT_COMMENTS.equals(transform)
+            || XMLSecurityConstants.NS_C14N_WITH_COMMENTS.equals(transform)
+            || XMLSecurityConstants.NS_C14N11_OMIT_COMMENTS.equals(transform)
+            || XMLSecurityConstants.NS_C14N11_WITH_COMMENTS.equals(transform);
     }
 
     protected void verifySignatureParts(OutputProcessorChain outputProcessorChain) throws XMLSecurityException {
@@ -257,6 +267,21 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
                 }
                 transformerProperties.put(
                         Canonicalizer20010315_Excl.INCLUSIVE_NAMESPACES_IN_SCOPE, namespacesInScope);
+            }
+
+            if (xmlSecStartElement != null && isInclusiveCanonicalization(transform)) {
+                //capture what the element inherits now: by the time the canonicalizer sees it, it may
+                //no longer know its ancestors (output processors can pass events on through sub chains)
+                List<XMLSecNamespace> inheritedNamespaces = new ArrayList<>();
+                List<XMLSecAttribute> inheritedAttributes = new ArrayList<>();
+                XMLSecStartElement parentXMLSecStartElement = xmlSecStartElement.getParentXMLSecStartElement();
+                if (parentXMLSecStartElement != null) {
+                    parentXMLSecStartElement.getNamespacesFromCurrentScope(inheritedNamespaces);
+                    parentXMLSecStartElement.getAttributesFromCurrentScope(inheritedAttributes);
+                }
+                transformerProperties = new HashMap<>();
+                transformerProperties.put(CanonicalizerBase.INHERITED_NAMESPACES, inheritedNamespaces);
+                transformerProperties.put(CanonicalizerBase.INHERITED_ATTRIBUTES, inheritedAttributes);
             }
 
             if (parentTransformer != null) {

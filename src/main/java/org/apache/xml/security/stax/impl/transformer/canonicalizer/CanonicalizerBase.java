@@ -87,13 +87,62 @@ public abstract class CanonicalizerBase extends TransformIdentity {
 
     protected boolean firstCall = true;
 
+    /**
+     * Optional List of the XMLSecNamespaces in scope at the parent of the element where the
+     * canonicalization starts (as returned by getNamespacesFromCurrentScope() of the parent).
+     * When set, it is used instead of the element's own parent elements, which an output processor
+     * may have reset by passing the events on through a sub chain.
+     */
+    public static final String INHERITED_NAMESPACES = "inheritedNamespaces";
+    /**
+     * Optional List of the XMLSecAttributes in scope at the parent of the element where the
+     * canonicalization starts (as returned by getAttributesFromCurrentScope() of the parent).
+     * See INHERITED_NAMESPACES.
+     */
+    public static final String INHERITED_ATTRIBUTES = "inheritedAttributes";
+
+    private List<XMLSecNamespace> inheritedNamespaces;
+    private List<XMLSecAttribute> inheritedAttributes;
+
     public CanonicalizerBase(boolean includeComments) {
         this.includeComments = includeComments;
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public void setProperties(Map<String, Object> properties) throws XMLSecurityException {
-        throw new UnsupportedOperationException("InclusiveNamespace-PrefixList not supported");
+        for (String key : properties.keySet()) {
+            if (!INHERITED_NAMESPACES.equals(key) && !INHERITED_ATTRIBUTES.equals(key)) {
+                throw new UnsupportedOperationException("InclusiveNamespace-PrefixList not supported");
+            }
+        }
+        this.inheritedNamespaces = (List<XMLSecNamespace>) properties.get(INHERITED_NAMESPACES);
+        this.inheritedAttributes = (List<XMLSecAttribute>) properties.get(INHERITED_ATTRIBUTES);
+    }
+
+    /**
+     * Adds the namespaces in scope at the given element, the outermost first, to the list.
+     */
+    protected void getNamespacesInScope(XMLSecStartElement xmlSecStartElement, List<XMLSecNamespace> namespaces) {
+        if (inheritedNamespaces != null) {
+            namespaces.addAll(inheritedNamespaces);
+            namespaces.addAll(xmlSecStartElement.getOnElementDeclaredNamespaces());
+        } else {
+            xmlSecStartElement.getNamespacesFromCurrentScope(namespaces);
+        }
+    }
+
+    /**
+     * Adds the attributes in scope at the given element, its own first, then those of its ancestors,
+     * nearest first, to the list.
+     */
+    protected void getAttributesInScope(XMLSecStartElement xmlSecStartElement, List<XMLSecAttribute> attributes) {
+        if (inheritedAttributes != null) {
+            attributes.addAll(xmlSecStartElement.getOnElementDeclaredAttributes());
+            attributes.addAll(inheritedAttributes);
+        } else {
+            xmlSecStartElement.getAttributesFromCurrentScope(attributes);
+        }
     }
 
     @Override
@@ -177,7 +226,7 @@ public abstract class CanonicalizerBase extends TransformIdentity {
 
         final List<XMLSecNamespace> utilizedNamespaces = new ArrayList<>();
         List<XMLSecNamespace> visibleNamespaces = new ArrayList<>();
-        xmlSecStartElement.getNamespacesFromCurrentScope(visibleNamespaces);
+        getNamespacesInScope(xmlSecStartElement, visibleNamespaces);
         for (int i = 0; i < visibleNamespaces.size(); i++) {
             XMLSecNamespace comparableNamespace = visibleNamespaces.get(i);
 
@@ -206,7 +255,7 @@ public abstract class CanonicalizerBase extends TransformIdentity {
         List<XMLSecAttribute> utilizedAttributes = Collections.emptyList();
 
         List<XMLSecAttribute> comparableAttributes = new ArrayList<>();
-        xmlSecStartElement.getAttributesFromCurrentScope(comparableAttributes);
+        getAttributesInScope(xmlSecStartElement, comparableAttributes);
         for (int i = 0; i < comparableAttributes.size(); i++) {
             XMLSecAttribute comparableAttribute = comparableAttributes.get(i);
             if (!XML.equals(comparableAttribute.getName().getPrefix())) {

@@ -58,7 +58,7 @@ public class Canonicalizer11 extends CanonicalizerBase {
 
         // the element's own attributes first, then those of its ancestors, nearest first
         List<XMLSecAttribute> visibleAttributes = new ArrayList<>();
-        xmlSecStartElement.getAttributesFromCurrentScope(visibleAttributes);
+        getAttributesInScope(xmlSecStartElement, visibleAttributes);
         String base = null;
         XMLSecAttribute baseAttribute = null;
         for (int i = 0; i < visibleAttributes.size(); i++) {
