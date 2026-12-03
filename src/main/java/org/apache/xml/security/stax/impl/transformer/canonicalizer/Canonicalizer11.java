@@ -92,7 +92,8 @@ public class Canonicalizer11 extends CanonicalizerBase {
             utilizedAttributes.add(comparableAttribute);
             outputStack.peek().add(comparableAttribute);
         }
-        if (base != null && !base.isEmpty()) {
+        //an empty xml:base is only output when the element declares it itself, as DOM does
+        if (base != null && (!base.isEmpty() || declaresXmlBase(xmlSecStartElement))) {
             if (utilizedAttributes == Collections.<XMLSecAttribute>emptyList()) {
                 utilizedAttributes = new ArrayList<>(2);
             }
@@ -114,5 +115,15 @@ public class Canonicalizer11 extends CanonicalizerBase {
         }
 
         return utilizedAttributes;
+    }
+
+    private static boolean declaresXmlBase(XMLSecStartElement xmlSecStartElement) {
+        for (XMLSecAttribute attribute : xmlSecStartElement.getOnElementDeclaredAttributes()) {
+            QName attributeName = attribute.getName();
+            if (XML.equals(attributeName.getPrefix()) && "base".equals(attributeName.getLocalPart())) {
+                return true;
+            }
+        }
+        return false;
     }
 }
