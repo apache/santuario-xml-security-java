@@ -26,8 +26,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.charset.StandardCharsets;
@@ -78,6 +76,7 @@ import org.apache.xml.security.stax.ext.stax.XMLSecEventFactory;
 import org.apache.xml.security.stax.ext.stax.XMLSecNamespace;
 import org.apache.xml.security.stax.ext.stax.XMLSecStartElement;
 import org.apache.xml.security.stax.impl.XMLSecurityEventReader;
+import org.apache.xml.security.stax.impl.util.DecryptionPipe;
 import org.apache.xml.security.stax.impl.util.FullyBufferedOutputStream;
 import org.apache.xml.security.stax.impl.util.IDGenerator;
 import org.apache.xml.security.stax.impl.util.IVSplittingOutputStream;
@@ -829,8 +828,8 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
 
         private final InputProcessorChain inputProcessorChain;
         private final boolean header;
-        private final PipedOutputStream pipedOutputStream;
-        private final PipedInputStream pipedInputStream;
+        private final OutputStream pipedOutputStream;
+        private final InputStream pipedInputStream;
         private Cipher symmetricCipher;
         private int ivLength;
         private Key secretKey;
@@ -844,16 +843,15 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
             this.header = header;
             this.firstEvent = firstEvent;
 
-            //prepare the piped streams and connect them:
-            this.pipedInputStream = new PipedInputStream(8192 * 5);
-            try {
-                this.pipedOutputStream = new PipedOutputStream(pipedInputStream);
-            } catch (IOException e) {
-                throw new XMLStreamException(e);
-            }
+            //prepare the piped streams and connect them. Not java.io.PipedInputStream: it fails the
+            //writer when the thread that last read has ended, which happens when a nested decryption
+            //thread has read this decrypted content
+            DecryptionPipe pipe = new DecryptionPipe(8192 * 5);
+            this.pipedInputStream = pipe.getInputStream();
+            this.pipedOutputStream = pipe.getOutputStream();
         }
 
-        public PipedInputStream getPipedInputStream() {
+        public InputStream getPipedInputStream() {
             return pipedInputStream;
         }
 
