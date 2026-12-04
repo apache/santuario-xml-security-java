@@ -73,6 +73,12 @@ public class X509CertificateResolver extends KeyResolverSpi {
             Element[] els =
                 XMLUtils.selectDsNodes(element.getFirstChild(), Constants._TAG_X509CERTIFICATE);
             if (els == null || els.length == 0) {
+                // The schema does not allow an X509Data inside an X509Data, so only step into an
+                // X509Data child of some other element. This bounds the recursion at one level,
+                // whatever the nesting depth of the (untrusted) input.
+                if (XMLUtils.elementIsInSignatureSpace(element, Constants._TAG_X509DATA)) {
+                    return null;
+                }
                 Element el =
                     XMLUtils.selectDsNode(element.getFirstChild(), Constants._TAG_X509DATA, 0);
                 if (el != null) {
