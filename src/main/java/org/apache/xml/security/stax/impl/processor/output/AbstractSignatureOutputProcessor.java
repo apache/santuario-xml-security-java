@@ -221,9 +221,19 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
             return transformer;
         }
 
+        //only the first Transform reads the element itself: what the element inherits from its
+        //ancestors applies to it alone. A later one reads the octets of the Transform before it
+        //as a document of its own, which has no ancestors.
+        int firstTransform = 0;
+        while (firstTransform < transforms.length
+            && XMLSecurityConstants.NS_XMLDSIG_ENVELOPED_SIGNATURE.equals(transforms[firstTransform])) {
+            firstTransform++;
+        }
+
         Transformer parentTransformer = null;
         for (int i = transforms.length - 1; i >= 0; i--) {
             String transform = transforms[i];
+            boolean readsElement = i == firstTransform && xmlSecStartElement != null;
 
             if (XMLSecurityConstants.NS_XMLDSIG_ENVELOPED_SIGNATURE.equals(transform)) {
                 // The enveloped-signature transform removes the Signature element that contains
@@ -253,10 +263,10 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
                 transformerProperties.put(
                         Canonicalizer20010315_Excl.INCLUSIVE_NAMESPACES_PREFIX_LIST, inclusiveNamespacePrefixes);
                 //resolve the prefixes now: by the time the canonicalizer sees the element, it may no
-                //longer know its ancestors (output processors can pass events on through sub chains)
-                Map<String, String> namespacesInScope = new HashMap<>();
+                //longer know its ancestors (output processors can pass events on through sub chains).
                 //xmlSecStartElement is null for an external reference, which has no prefixes
-                if (xmlSecStartElement != null) {
+                if (readsElement) {
+                    Map<String, String> namespacesInScope = new HashMap<>();
                     for (String prefix : prefixSet) {
                         String namespaceURI =
                             xmlSecStartElement.getNamespaceURI("#default".equals(prefix) ? "" : prefix);
@@ -264,12 +274,12 @@ public abstract class AbstractSignatureOutputProcessor extends AbstractOutputPro
                             namespacesInScope.put(prefix, namespaceURI);
                         }
                     }
+                    transformerProperties.put(
+                            Canonicalizer20010315_Excl.INCLUSIVE_NAMESPACES_IN_SCOPE, namespacesInScope);
                 }
-                transformerProperties.put(
-                        Canonicalizer20010315_Excl.INCLUSIVE_NAMESPACES_IN_SCOPE, namespacesInScope);
             }
 
-            if (xmlSecStartElement != null && isInclusiveCanonicalization(transform)) {
+            if (readsElement && isInclusiveCanonicalization(transform)) {
                 //capture what the element inherits now: by the time the canonicalizer sees it, it may
                 //no longer know its ancestors (output processors can pass events on through sub chains)
                 List<XMLSecNamespace> inheritedNamespaces = new ArrayList<>();
