@@ -417,6 +417,13 @@ public final class XMLCipher {
      * <code>javax.crypto.Cipher</code>. Instead, it only throws an
      * <code>XMLEncryptionException</code> which wraps an underlying exception.
      * The stack trace from the exception should be self explanatory.
+     * <p>
+     * When decrypting, an XMLCipher obtained this way rejects an
+     * <code>EncryptedData</code> (or, in <code>UNWRAP_MODE</code>, an
+     * <code>EncryptedKey</code>) whose <code>EncryptionMethod</code> names a
+     * different algorithm. Use it to pin the algorithm you expect, for example
+     * an AES-GCM algorithm, instead of accepting whatever the (possibly
+     * attacker-supplied) document names: see {@link #getInstance()}.
      *
      * @param transformation the name of the transformation, e.g.,
      *   <code>XMLCipher.TRIPLEDES</code> which is shorthand for
@@ -589,6 +596,19 @@ public final class XMLCipher {
      * transformation, and can therefore only be used for decrypt or
      * unwrap operations where the encryption method is defined in the
      * <code>EncryptionMethod</code> element.
+     * <p>
+     * Such an XMLCipher decrypts with whatever supported algorithm the
+     * document's <code>EncryptionMethod</code> names, which may be attacker-chosen.
+     * In particular it accepts a CBC-mode algorithm as well as AES-GCM, so an
+     * attacker can rewrite AES-GCM encrypted data as CBC and decrypt it with the
+     * same key, which can expose the plaintext through a padding or parsing oracle.
+     * The key-transport algorithm of an <code>EncryptedKey</code> resolved
+     * during decryption (for example RSA v1.5 as well as RSA-OAEP) is likewise
+     * taken from the document. No algorithm allow-list is enforced, even with
+     * secure validation enabled. To restrict the content-encryption algorithm,
+     * use {@link #getInstance(String)} with the expected algorithm instead; to
+     * restrict the key-transport algorithm, check the <code>EncryptionMethod</code>
+     * of the <code>EncryptedKey</code> before decrypting.
      *
      * @return The XMLCipher
      * @throws XMLEncryptionException
