@@ -815,6 +815,11 @@ public class KeyInfo extends ElementProxy {
 
     /**
      * This method returns the public key.
+     * <p>
+     * The key may come from material embedded in this (possibly attacker-supplied) KeyInfo,
+     * and any {@link StorageResolver} added with {@link #addStorageResolver(StorageResolver)}
+     * does not restrict it. A key returned here is not trusted: the caller must establish
+     * trust in it independently before relying on a signature verified with it.
      *
      * @return If the KeyInfo contains a PublicKey node
      * @throws KeyResolverException
@@ -913,6 +918,11 @@ public class KeyInfo extends ElementProxy {
 
     /**
      * Method getX509Certificate
+     * <p>
+     * The certificate may be embedded in this (possibly attacker-supplied) KeyInfo, and any
+     * {@link StorageResolver} added with {@link #addStorageResolver(StorageResolver)} does not
+     * restrict it. A certificate returned here is not trusted: the caller must validate it
+     * (for example its certificate path) before relying on it.
      *
      * @return The certificate contained in this KeyInfo
      * @throws KeyResolverException
@@ -1243,9 +1253,18 @@ public class KeyInfo extends ElementProxy {
     }
 
     /**
-     * Method addStorageResolver
+     * Adds a {@link StorageResolver} that key resolvers can search for a certificate that this
+     * KeyInfo refers to but does not contain, for example by X509SKI, X509SubjectName,
+     * X509IssuerSerial or X509Digest.
+     * <p>
+     * A StorageResolver is a lookup source, not a trust store. It does not restrict what
+     * {@link #getPublicKey()} or {@link #getX509Certificate()} return: a key or certificate
+     * embedded in this KeyInfo (for example a KeyValue or an X509Certificate) is returned
+     * without consulting the StorageResolver, even when one has been added. The caller must
+     * still establish trust in the resolved key or certificate itself, for example by
+     * validating the certificate path or by matching it against an allow-list.
      *
-     * @param storageResolver
+     * @param storageResolver the StorageResolver to add
      */
     public void addStorageResolver(StorageResolver storageResolver) {
         if (storageResolvers == nullList) {

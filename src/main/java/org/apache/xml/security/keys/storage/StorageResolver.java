@@ -31,6 +31,11 @@ import org.apache.xml.security.keys.storage.implementations.SingleCertificateRes
 
 /**
  * This class collects customized resolvers for Certificates.
+ * <p>
+ * Key resolvers search a StorageResolver for a certificate that a KeyInfo refers to but does not
+ * contain. It is a lookup source, not a trust store: adding one to a KeyInfo does not stop key
+ * or certificate material embedded in that KeyInfo being returned, and does not establish trust
+ * in whatever is returned. See {@link org.apache.xml.security.keys.KeyInfo#addStorageResolver}.
  */
 public class StorageResolver {
 
