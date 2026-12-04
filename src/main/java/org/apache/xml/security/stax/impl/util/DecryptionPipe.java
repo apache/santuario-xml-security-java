@@ -43,6 +43,8 @@ public final class DecryptionPipe {
     private boolean writerClosed;
     private boolean readerClosed;
     private Thread writer;
+    // number of threads waiting in read or write, so that only they are notified
+    private int waiting;
 
     public DecryptionPipe(int size) {
         if (size <= 0) {
@@ -75,12 +77,7 @@ public final class DecryptionPipe {
             if (writer != null && !writer.isAlive()) {
                 throw new IOException("Write end dead");
             }
-            try {
-                wait(1000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new InterruptedIOException();
-            }
+            await(1000);
         }
         if (readerClosed) {
             throw new IOException("Pipe closed");
@@ -91,7 +88,7 @@ public final class DecryptionPipe {
         System.arraycopy(buffer, 0, b, off + first, n - first);
         readPosition = (readPosition + n) % buffer.length;
         count -= n;
-        notifyAll();
+        wakeUp();
         return n;
     }
 
@@ -107,12 +104,8 @@ public final class DecryptionPipe {
                 throw new IOException("Pipe closed");
             }
             if (count == buffer.length) {
-                try {
-                    wait();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new InterruptedIOException();
-                }
+                wakeUp();
+                await(0);
                 continue;
             }
             int writePosition = (readPosition + count) % buffer.length;
@@ -121,6 +114,24 @@ public final class DecryptionPipe {
             count += n;
             offset += n;
             remaining -= n;
+        }
+        wakeUp();
+    }
+
+    private void await(long timeout) throws InterruptedIOException {
+        waiting++;
+        try {
+            wait(timeout);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
+        } finally {
+            waiting--;
+        }
+    }
+
+    private void wakeUp() {
+        if (waiting > 0) {
             notifyAll();
         }
     }
