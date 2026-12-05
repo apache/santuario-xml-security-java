@@ -145,7 +145,7 @@ public class Transforms extends SignatureElementProxy {
     }
 
     /**
-     * Set whether secure validation is enabled or not. The default is false.
+     * Set whether secure validation is enabled or not. The default is true.
      */
     public void setSecureValidation(boolean secureValidation) {
         this.secureValidation = secureValidation;

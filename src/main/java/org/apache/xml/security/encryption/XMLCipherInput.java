@@ -78,7 +78,7 @@ public class XMLCipherInput {
     }
 
     /**
-     * Set whether secure validation is enabled or not. The default is false.
+     * Set whether secure validation is enabled or not. The default is true.
      */
     public void setSecureValidation(boolean secureValidation) {
         this.secureValidation = secureValidation;

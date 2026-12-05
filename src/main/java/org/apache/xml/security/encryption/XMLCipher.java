@@ -695,7 +695,15 @@ public final class XMLCipher {
     }
 
     /**
-     * Set whether secure validation is enabled or not. The default is false.
+     * Set whether secure validation is enabled or not. The default is true.
+     * <p>
+     * This setting applies to resolving keys from KeyInfo and to processing a CipherReference.
+     * Re-parsing decrypted content follows the secure validation setting of this XMLCipher's
+     * {@link Serializer}, which is fixed when the serializer is created: the serializers that the
+     * {@code getInstance} methods create always have it enabled, and a serializer passed to
+     * {@link #getInstance(Serializer, String)} keeps its own setting.
+     *
+     * @param secureValidation whether secure validation is enabled
      */
     public void setSecureValidation(boolean secureValidation) {
         this.secureValidation = secureValidation;
