@@ -147,7 +147,31 @@ class DecryptionWrapperEndTest {
 
         Set<Thread> before = decryptionThreads();
         assertThrows(XMLStreamException.class, () -> decrypt(encrypted, key));
+        assertNoDecryptionThreadLeft(before);
+    }
 
+    /**
+     * When the decrypted content is not well-formed from its first byte, for example because the
+     * wrong key was used (as happens when an EncryptedKey cannot be unwrapped and a random key is
+     * used instead), the decryption thread must not stay blocked, even though the reader is not
+     * closed.
+     */
+    @Test
+    void testDecryptionThreadEndsWhenDecryptedContentIsMalformedFromTheStart() throws Exception {
+        // more ciphertext than the decryption pipe holds, so that the decryption thread would block
+        byte[] encrypted = encrypt(
+            "<root><secret><pad>" + padding() + "</pad></secret></root>",
+            aesKey(), "http://www.w3.org/2001/04/xmlenc#aes128-cbc");
+        SecretKey wrongKey = aesKey();
+
+        Set<Thread> before = decryptionThreads();
+        for (int i = 0; i < 5; i++) {
+            assertThrows(XMLStreamException.class, () -> decrypt(encrypted, wrongKey));
+        }
+        assertNoDecryptionThreadLeft(before);
+    }
+
+    private static void assertNoDecryptionThreadLeft(Set<Thread> before) throws InterruptedException {
         // the decryption thread must end soon after the failure
         long deadline = System.currentTimeMillis() + 10000;
         Set<Thread> leaked;
