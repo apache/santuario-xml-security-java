@@ -45,6 +45,7 @@ import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.NoSuchPaddingException;
 import javax.crypto.spec.OAEPParameterSpec;
 import javax.crypto.spec.PSource;
+import javax.crypto.spec.SecretKeySpec;
 import javax.xml.transform.TransformerConfigurationException;
 
 import org.apache.xml.security.algorithms.JCEMapper;
@@ -81,6 +82,12 @@ public class XMLCipher {
 
     private static final org.slf4j.Logger LOG =
         org.slf4j.LoggerFactory.getLogger(XMLCipher.class);
+
+    /**
+     * Length in bits of the random key used in place of a key the document failed to yield, when the
+     * algorithm does not define a key length.
+     */
+    private static final int DEFAULT_RANDOM_KEY_LENGTH = 256;
 
     /** Triple DES EDE (192 bit key) in CBC mode */
     public static final String TRIPLEDES =
@@ -416,6 +423,13 @@ public class XMLCipher {
      * <code>javax.crypto.Cipher</code>. Instead, it only throws an
      * <code>XMLEncryptionException</code> which wraps an underlying exception.
      * The stack trace from the exception should be self explanatory.
+     * <p>
+     * When decrypting, an XMLCipher obtained this way rejects an
+     * <code>EncryptedData</code> (or, in <code>UNWRAP_MODE</code>, an
+     * <code>EncryptedKey</code>) whose <code>EncryptionMethod</code> names a
+     * different algorithm. Use it to pin the algorithm you expect, for example
+     * an AES-GCM algorithm, instead of accepting whatever the (possibly
+     * attacker-supplied) document names: see {@link #getInstance()}.
      *
      * @param transformation the name of the transformation, e.g.,
      *   <code>XMLCipher.TRIPLEDES</code> which is shorthand for
@@ -588,6 +602,19 @@ public class XMLCipher {
      * transformation, and can therefore only be used for decrypt or
      * unwrap operations where the encryption method is defined in the
      * <code>EncryptionMethod</code> element.
+     * <p>
+     * Such an XMLCipher decrypts with whatever supported algorithm the
+     * document's <code>EncryptionMethod</code> names, which may be attacker-chosen.
+     * In particular it accepts a CBC-mode algorithm as well as AES-GCM, so an
+     * attacker can rewrite AES-GCM encrypted data as CBC and decrypt it with the
+     * same key, which can expose the plaintext through a padding or parsing oracle.
+     * The key-transport algorithm of an <code>EncryptedKey</code> resolved
+     * during decryption (for example RSA v1.5 as well as RSA-OAEP) is likewise
+     * taken from the document. No algorithm allow-list is enforced, even with
+     * secure validation enabled. To restrict the content-encryption algorithm,
+     * use {@link #getInstance(String)} with the expected algorithm instead; to
+     * restrict the key-transport algorithm, check the <code>EncryptionMethod</code>
+     * of the <code>EncryptedKey</code> before decrypting.
      *
      * @return The XMLCipher
      * @throws XMLEncryptionException
@@ -1895,21 +1922,34 @@ public class XMLCipher {
         // Reject any attempt to decrypt with an algorithm that doesn't match the one specified when the XMLCipher was initialized
         validateEncryptionMethodAlgorithm(encMethodAlgorithm);
 
-        if (key == null) {
+        Key decryptionKey = key;
+        // Whether the key was recovered from the (untrusted) document, rather than supplied by the caller
+        boolean keyFromDocument = false;
+        if (decryptionKey == null) {
             KeyInfo ki = encryptedData.getKeyInfo();
+            EncryptedKeyResolver resolver = null;
             if (ki != null) {
                 try {
                     // Add an EncryptedKey resolver
-                    EncryptedKeyResolver resolver = new EncryptedKeyResolver(encMethodAlgorithm, kek, internalKeyResolvers);
+                    resolver = new EncryptedKeyResolver(encMethodAlgorithm, kek, internalKeyResolvers);
                     ki.registerInternalKeyResolver(resolver);
                     ki.setSecureValidation(secureValidation);
                     key = ki.getSecretKey();
+                    decryptionKey = key;
                 } catch (KeyResolverException kre) {
                     LOG.debug(kre.getMessage(), kre);
                 }
             }
+            keyFromDocument = true;
 
-            if (key == null) {
+            if (decryptionKey == null && resolver != null && resolver.hasUnwrapFailed()) {
+                // An EncryptedKey failed to unwrap: decrypt with a random key, so that the failure
+                // cannot be told apart from a key that unwraps but does not decrypt the data. The
+                // random key is used for this operation only, and not kept for later ones.
+                decryptionKey = randomKey(encMethodAlgorithm);
+            }
+
+            if (decryptionKey == null) {
                 LOG.error(
                     "XMLCipher::decryptElement unable to resolve a decryption key"
                 );
@@ -1927,16 +1967,7 @@ public class XMLCipher {
             JCEMapper.translateURItoJCEID(encMethodAlgorithm);
         LOG.debug("JCE Algorithm = {}", jceAlgorithm);
 
-        Cipher c;
-        try {
-            if (requestedJCEProvider == null) {
-                c = Cipher.getInstance(jceAlgorithm);
-            } else {
-                c = Cipher.getInstance(jceAlgorithm, requestedJCEProvider);
-            }
-        } catch (NoSuchAlgorithmException | NoSuchProviderException | NoSuchPaddingException e) {
-            throw new XMLEncryptionException(e);
-        }
+        Cipher c = newDecryptionCipher(jceAlgorithm);
 
         int ivLen = JCEMapper.getIVLengthFromURI(encMethodAlgorithm) / 8;
         byte[] ivBytes = new byte[ivLen];
@@ -1955,7 +1986,21 @@ public class XMLCipher {
         AlgorithmParameterSpec paramSpec = constructBlockCipherParameters(blockCipherAlg, ivBytes);
 
         try {
-            c.init(cipherMode, key, paramSpec);
+            try {
+                c.init(cipherMode, decryptionKey, paramSpec);
+            } catch (InvalidKeyException e) {
+                Key replacement = keyFromDocument ? randomKey(encMethodAlgorithm) : null;
+                if (replacement == null) {
+                    throw e;
+                }
+                // The document yielded a key the algorithm cannot use, e.g. an EncryptedKey that
+                // unwrapped to a key of the wrong length. Reporting that would reveal that the key
+                // transport decryption produced well-formed output, so fail as a wrong key would.
+                LOG.debug("The key recovered from the document cannot be used with {}", encMethodAlgorithm);
+                // A Cipher whose init failed may no longer select a provider, so start afresh
+                c = newDecryptionCipher(jceAlgorithm);
+                c.init(cipherMode, replacement, paramSpec);
+            }
         } catch (InvalidKeyException | InvalidAlgorithmParameterException e) {
             throw new XMLEncryptionException(e);
         }
@@ -1963,6 +2008,37 @@ public class XMLCipher {
         try {
             return c.doFinal(encryptedBytes, ivLen, encryptedBytes.length - ivLen);
         } catch (IllegalBlockSizeException | BadPaddingException e) {
+            throw new XMLEncryptionException(e);
+        }
+    }
+
+    private Cipher newDecryptionCipher(String jceAlgorithm) throws XMLEncryptionException {
+        try {
+            if (requestedJCEProvider == null) {
+                return Cipher.getInstance(jceAlgorithm);
+            }
+            return Cipher.getInstance(jceAlgorithm, requestedJCEProvider);
+        } catch (NoSuchAlgorithmException | NoSuchProviderException | NoSuchPaddingException e) {
+            throw new XMLEncryptionException(e);
+        }
+    }
+
+    /**
+     * Returns a random key of the type and length the given algorithm requires, to decrypt with in
+     * place of a key the document failed to yield, or {@code null} if the algorithm is unknown.
+     */
+    private static Key randomKey(String algorithmURI) throws XMLEncryptionException {
+        String jceKeyAlgorithm = JCEMapper.getJCEKeyAlgorithmFromURI(algorithmURI);
+        if (jceKeyAlgorithm == null) {
+            return null;
+        }
+        int keyLength = JCEMapper.getKeyLengthFromURI(algorithmURI);
+        if (keyLength <= 0) {
+            keyLength = DEFAULT_RANDOM_KEY_LENGTH;
+        }
+        try {
+            return new SecretKeySpec(XMLSecurityConstants.generateBytes(keyLength / 8), jceKeyAlgorithm);
+        } catch (XMLSecurityException e) {
             throw new XMLEncryptionException(e);
         }
     }
