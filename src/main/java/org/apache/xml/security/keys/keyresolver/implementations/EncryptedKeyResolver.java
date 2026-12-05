@@ -20,6 +20,7 @@ package org.apache.xml.security.keys.keyresolver.implementations;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.security.InvalidKeyException;
 import java.security.Key;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -57,6 +58,7 @@ public class EncryptedKeyResolver extends KeyResolverSpi {
     private final Key kek;
     private final String algorithm;
     private final List<KeyResolverSpi> internalKeyResolvers;
+    private boolean unwrapFailed;
 
     /**
      * Constructor for use when a KEK needs to be derived from a KeyInfo
@@ -131,9 +133,29 @@ public class EncryptedKeyResolver extends KeyResolverSpi {
             key = (SecretKey) cipher.decryptKey(ek, algorithm);
         } catch (XMLEncryptionException e) {
             LOG.log(Level.DEBUG, e.getMessage(), e);
+            if (e.getCause() instanceof InvalidKeyException) {
+                // The key transport decryption itself failed
+                unwrapFailed = true;
+            }
         }
 
         return key;
+    }
+
+    /**
+     * Returns whether an EncryptedKey this resolver was asked to resolve failed to unwrap.
+     * <p>
+     * The resolver returns {@code null} for such an EncryptedKey, so that a KeyInfo holding
+     * EncryptedKeys for several recipients can still be resolved from a later one. When none can
+     * be resolved, the caller must not report the failed unwrap differently from a key that
+     * unwraps but does not decrypt the data: that difference is the signal a Bleichenbacher-style
+     * attack on the key transport (for example RSA v1.5) looks for. {@link XMLCipher} decrypts
+     * with a random key instead.
+     *
+     * @return whether an EncryptedKey failed to unwrap
+     */
+    public boolean hasUnwrapFailed() {
+        return unwrapFailed;
     }
 
     /** {@inheritDoc} */
