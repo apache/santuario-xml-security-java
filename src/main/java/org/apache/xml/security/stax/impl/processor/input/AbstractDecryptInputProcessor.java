@@ -337,28 +337,38 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                     decryptedEventReaderInputProcessor.setDecryptionPipe(decryptInputStream);
                 }
 
-                InputStream prologInputStream;  //NOPMD
-                InputStream epilogInputStream;  //NOPMD
+                // A decryption thread may now be running. If anything fails before the decrypted content
+                // is handed over to the decrypted event reader processor (for example when the first
+                // decrypted bytes are not well-formed), stop it: otherwise it stays blocked writing to
+                // a pipe that nobody reads.
                 try {
-                    prologInputStream = writeWrapperStartElement(xmlSecStartElement);
-                    epilogInputStream = writeWrapperEndElement();
-                } catch (IOException e) {
-                    throw new XMLSecurityException(e);
+                    InputStream prologInputStream;  //NOPMD
+                    InputStream epilogInputStream;  //NOPMD
+                    try {
+                        prologInputStream = writeWrapperStartElement(xmlSecStartElement);
+                        epilogInputStream = writeWrapperEndElement();
+                    } catch (IOException e) {
+                        throw new XMLSecurityException(e);
+                    }
+
+                    decryptInputStream = applyTransforms(referenceType, decryptInputStream);
+
+                    //spec says (4.2): "The cleartext octet sequence obtained in step 3 is
+                    //interpreted as UTF-8 encoded character data."
+                    XMLStreamReader xmlStreamReader =
+                            inputProcessorChain.getSecurityContext().<XMLInputFactory>get(
+                                    XMLSecurityConstants.XMLINPUTFACTORY).createXMLStreamReader(
+                                    new MultiInputStream(prologInputStream, decryptInputStream, epilogInputStream),
+                                    StandardCharsets.UTF_8.name());
+
+                    //forward to wrapper element
+                    forwardToWrapperElement(xmlStreamReader);
+
+                    decryptedEventReaderInputProcessor.setXmlStreamReader(xmlStreamReader);
+                } catch (XMLStreamException | XMLSecurityException | RuntimeException e) {
+                    decryptedEventReaderInputProcessor.abortDecryption();
+                    throw e;
                 }
-
-                decryptInputStream = applyTransforms(referenceType, decryptInputStream);
-
-                //spec says (4.2): "The cleartext octet sequence obtained in step 3 is
-                //interpreted as UTF-8 encoded character data."
-                XMLStreamReader xmlStreamReader =
-                        inputProcessorChain.getSecurityContext().<XMLInputFactory>get(
-                                XMLSecurityConstants.XMLINPUTFACTORY).createXMLStreamReader(
-                                new MultiInputStream(prologInputStream, decryptInputStream, epilogInputStream), StandardCharsets.UTF_8.name());
-
-                //forward to wrapper element
-                forwardToWrapperElement(xmlStreamReader);
-
-                decryptedEventReaderInputProcessor.setXmlStreamReader(xmlStreamReader);
 
                 if (isSecurityHeaderEvent) {
                     return decryptedEventReaderInputProcessor.processHeaderEvent(inputProcessorChain);
