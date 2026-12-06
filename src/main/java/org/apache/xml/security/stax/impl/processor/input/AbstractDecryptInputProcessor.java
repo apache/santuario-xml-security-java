@@ -340,7 +340,9 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                 // A decryption thread may now be running. If anything fails before the decrypted content
                 // is handed over to the decrypted event reader processor (for example when the first
                 // decrypted bytes are not well-formed), stop it: otherwise it stays blocked writing to
-                // a pipe that nobody reads.
+                // a pipe that nobody reads. Also close the decrypted content stream built so far, which
+                // for an xop:Include may be an attachment stream rather than the decryption pipe.
+                InputStream decryptedContentStream = decryptInputStream;  //NOPMD
                 try {
                     InputStream prologInputStream;  //NOPMD
                     InputStream epilogInputStream;  //NOPMD
@@ -352,20 +354,23 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                     }
 
                     decryptInputStream = applyTransforms(referenceType, decryptInputStream);
+                    decryptedContentStream = decryptInputStream;
 
                     //spec says (4.2): "The cleartext octet sequence obtained in step 3 is
                     //interpreted as UTF-8 encoded character data."
+                    decryptedContentStream =
+                            new MultiInputStream(prologInputStream, decryptInputStream, epilogInputStream);
                     XMLStreamReader xmlStreamReader =
                             inputProcessorChain.getSecurityContext().<XMLInputFactory>get(
                                     XMLSecurityConstants.XMLINPUTFACTORY).createXMLStreamReader(
-                                    new MultiInputStream(prologInputStream, decryptInputStream, epilogInputStream),
-                                    StandardCharsets.UTF_8.name());
+                                    decryptedContentStream, StandardCharsets.UTF_8.name());
 
                     //forward to wrapper element
                     forwardToWrapperElement(xmlStreamReader);
 
                     decryptedEventReaderInputProcessor.setXmlStreamReader(xmlStreamReader);
                 } catch (XMLStreamException | XMLSecurityException | RuntimeException e) {
+                    closeQuietly(decryptedContentStream);
                     decryptedEventReaderInputProcessor.abortDecryption();
                     throw e;
                 }
@@ -440,6 +445,16 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
         stringBuilder.append(wrapperElementName.getLocalPart());
         stringBuilder.append('>');
         return new UnsyncByteArrayInputStream(stringBuilder.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void closeQuietly(InputStream inputStream) {
+        if (inputStream != null) {
+            try {
+                inputStream.close();
+            } catch (IOException e) { //NOPMD
+                //ignore, processing has already failed
+            }
+        }
     }
 
     private void forwardToWrapperElement(XMLStreamReader xmlStreamReader) throws XMLStreamException {
