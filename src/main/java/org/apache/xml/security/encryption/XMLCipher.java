@@ -1227,9 +1227,8 @@ public final class XMLCipher {
             CipherValue cv = cd.getCipherValue();
             cv.setValue(base64EncodedEncryptedOctets);
 
-            if (type != null) {
-                ed.setType(new URI(type).toString());
-            }
+            // Always set the Type, so that one left over from an earlier encryption is not kept
+            ed.setType(type == null ? null : new URI(type).toString());
             EncryptionMethod method =
                 factory.newEncryptionMethod(new URI(algorithm).toString());
             method.setDigestAlgorithm(digestAlg);
@@ -1303,7 +1302,7 @@ public final class XMLCipher {
             throw new XMLEncryptionException("empty", "Context document unexpectedly null...");
         }
         if (null == element) {
-            throw new XMLEncryptionException("empty", "Context document unexpectedly null...");
+            throw new XMLEncryptionException("empty", "Element unexpectedly null...");
         }
         if (cipherMode != UNWRAP_MODE && cipherMode != DECRYPT_MODE) {
             throw new XMLEncryptionException("empty",
@@ -1332,6 +1331,9 @@ public final class XMLCipher {
      * @throws XMLEncryptionException
      */
     public EncryptedKey loadEncryptedKey(Element element) throws XMLEncryptionException {
+        if (null == element) {
+            throw new XMLEncryptionException("empty", "Element unexpectedly null...");
+        }
         return loadEncryptedKey(element.getOwnerDocument(), element);
     }
 
@@ -3842,7 +3844,7 @@ public final class XMLCipher {
 
             boolean result = false;
             if (domResult.getNode().getFirstChild().getFirstChild().hasAttributes()
-                && domResult.getNode().getFirstChild().getFirstChild().getAttributes().getLength() >= 1) {
+                && domResult.getNode().getFirstChild().getFirstChild().getAttributes().getLength() >= 2) {
                 result = "http://www.w3.org/2000/xmlns/".equals(
                     domResult.getNode().getFirstChild().getFirstChild().getAttributes().item(1).getNamespaceURI());
             }
