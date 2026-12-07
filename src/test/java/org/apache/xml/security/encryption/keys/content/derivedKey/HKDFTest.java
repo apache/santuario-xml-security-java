@@ -22,6 +22,7 @@ package org.apache.xml.security.encryption.keys.content.derivedKey;
 import org.apache.xml.security.encryption.params.HKDFParams;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.signature.XMLSignature;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -114,6 +115,16 @@ class HKDFTest {
 
         assertArrayEquals(expectedPRK, extractedKey);
         assertArrayEquals(expectedOKM, derivedKey);
+    }
+
+    @Test
+    void testExpandKeyLengthLimit() throws Exception {
+        HKDF hkdf = new HKDF();
+        byte[] prk = new byte[32];
+        // RFC 5869: L <= 255 * HashLen, as the block counter is a single octet
+        assertEquals(255 * 32, hkdf.expandKey("HmacSHA256", prk, null, 255 * 32).length);
+        assertThrows(XMLSecurityException.class, () -> hkdf.expandKey("HmacSHA256", prk, null, 255 * 32 + 1));
+        assertThrows(XMLSecurityException.class, () -> hkdf.expandKey("HmacSHA256", prk, null, -1));
     }
 
     /**
