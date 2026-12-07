@@ -116,12 +116,17 @@ public class HKDF implements DerivationAlgorithm<HKDFParams> {
      * @param info                 used to derive the key
      * @param keyLength            key length in bytes of the derived key
      * @return the output keying material (OKM) size of keyLength octets
-     * @throws XMLSecurityException if the jceHmacAlgorithmName is not supported
+     * @throws XMLSecurityException if the jceHmacAlgorithmName is not supported, or keyLength is
+     *  negative or longer than 255 times the HMAC output length (the limit of RFC 5869)
      */
     public byte[] expandKey(String jceHmacAlgorithmName, byte[] prk, byte[] info, long keyLength) throws XMLSecurityException {
         // prepare for expanding the key
         Mac hMac = initHMac(jceHmacAlgorithmName, prk, false);
         int iMacLength = hMac.getMacLength();
+        // The block counter is a single octet, so at most 255 blocks can be derived
+        if (keyLength < 0 || keyLength > 255L * iMacLength) {
+            throw new XMLSecurityException("KeyDerivation.InvalidParameter", new Object[] {keyLength});
+        }
 
         int toGenerateSize = (int) keyLength;
         ByteBuffer result = ByteBuffer.allocate(toGenerateSize);

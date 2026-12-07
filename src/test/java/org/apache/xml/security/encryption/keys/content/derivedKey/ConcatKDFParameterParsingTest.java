@@ -74,8 +74,15 @@ class ConcatKDFParameterParsingTest {
         assertEquals(16, key.length);
     }
 
+    @Test
+    void testEmptyBitString() throws Exception {
+        // "00" is the empty bit string: no padding bits and no octets, the same as omitting the value
+        assertArrayEquals(new ConcatKDF().deriveKey(SHARED_SECRET, params("")),
+            new ConcatKDF().deriveKey(SHARED_SECRET, params("00")));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"00zz", "00GG0102", "00٣٣"})
+    @ValueSource(strings = {"0", "00zz", "00GG0102", "00٣٣"})
     void testNonHexParameterRejected(String algorithmId) {
         assertThrows(XMLEncryptionException.class,
             () -> new ConcatKDF().deriveKey(SHARED_SECRET, params(algorithmId)));
