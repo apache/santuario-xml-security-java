@@ -98,7 +98,7 @@ public class KeyInfoEnc extends KeyInfo {
             LOG.log(Level.WARNING, "No AgreementMethod element at position [{0}]", i);
             return null;
         }
-        return new AgreementMethodImpl(e);
+        return new AgreementMethodImpl(e, baseURI);
     }
 
     /**
