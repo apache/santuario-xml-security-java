@@ -500,7 +500,9 @@ public class JCEMapper {
             requiredKey = el.getAttributeNS(null, "RequiredKey");
             jceName = el.getAttributeNS(null, "JCEName");
             algorithmClass = el.getAttributeNS(null, "AlgorithmClass");
-            jceProvider = el.getAttributeNS(null, "JCEProvider");
+            // getAttributeNS returns "" for a missing attribute, which is not a provider name
+            String provider = el.getAttributeNS(null, "JCEProvider");
+            jceProvider = provider.isEmpty() ? null : provider;
             if (el.hasAttribute("KeyLength")) {
                 keyLength = Integer.parseInt(el.getAttributeNS(null, "KeyLength"));
             } else {

@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.security.NoSuchProviderException;
 import java.security.spec.AlgorithmParameterSpec;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -170,7 +171,9 @@ public abstract class AbstractEncryptOutputProcessor extends AbstractOutputProce
                     throw new XMLSecurityException("algorithms.NoSuchMap",
                                                    new Object[] {encryptionSymAlgorithm});
                 }
-                Cipher symmetricCipher = Cipher.getInstance(jceAlgorithm);
+                String jceProvider = JCEMapper.getJCEProviderFromURI(encryptionSymAlgorithm);
+                Cipher symmetricCipher = jceProvider == null
+                    ? Cipher.getInstance(jceAlgorithm) : Cipher.getInstance(jceAlgorithm, jceProvider);
 
                 int ivLen = JCEMapper.getIVLengthFromURI(encryptionSymAlgorithm) / 8;
                 byte[] iv = XMLSecurityConstants.generateBytes(ivLen);
@@ -204,6 +207,8 @@ public abstract class AbstractEncryptOutputProcessor extends AbstractOutputProce
             } catch (NoSuchPaddingException e) {
                 throw new XMLSecurityException(e);
             } catch (NoSuchAlgorithmException e) {
+                throw new XMLSecurityException(e);
+            } catch (NoSuchProviderException e) {
                 throw new XMLSecurityException(e);
             } catch (IOException e) {
                 throw new XMLSecurityException(e);

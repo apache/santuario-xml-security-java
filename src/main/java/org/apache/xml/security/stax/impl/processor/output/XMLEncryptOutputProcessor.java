@@ -22,6 +22,7 @@ import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.Key;
 import java.security.NoSuchAlgorithmException;
+import java.security.NoSuchProviderException;
 import java.security.PublicKey;
 import java.security.cert.X509Certificate;
 import java.security.spec.AlgorithmParameterSpec;
@@ -198,7 +199,9 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
                         }
 
                         try {
-                            Cipher cipher = Cipher.getInstance(jceid);
+                            String jceProvider = JCEMapper.getJCEProviderFromURI(encryptionKeyTransportAlgorithm);
+                            Cipher cipher = jceProvider == null
+                                ? Cipher.getInstance(jceid) : Cipher.getInstance(jceid, jceProvider);
 
                             AlgorithmParameterSpec algorithmParameterSpec = null;
                             if (XMLSecurityConstants.NS_XENC11_RSAOAEP.equals(encryptionKeyTransportAlgorithm) ||
@@ -254,6 +257,8 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
                         } catch (NoSuchPaddingException e) {
                             throw new XMLSecurityException(e);
                         } catch (NoSuchAlgorithmException e) {
+                            throw new XMLSecurityException(e);
+                        } catch (NoSuchProviderException e) {
                             throw new XMLSecurityException(e);
                         } catch (InvalidKeyException e) {
                             throw new XMLSecurityException(e);
