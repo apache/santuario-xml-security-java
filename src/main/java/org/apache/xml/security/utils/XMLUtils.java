@@ -629,6 +629,13 @@ public final class XMLUtils {
         return base64Decoder.wrap(stream);
     }
 
+
+    /**
+     * @deprecated The method was intended for internal use and will be removed in future versions.
+     * XML formatting options are set with system properties, see {@link XMLUtils}.
+     * Please check the {@code org.apache.xml.security.ignoreLineBreaks} system property value.
+     */
+    @Deprecated
     public static boolean isIgnoreLineBreaks() {
         return ignoreLineBreaks;
     }
@@ -949,6 +956,12 @@ public final class XMLUtils {
         }
     }
 
+    /**
+     * @deprecated The method was intended for internal use and will be removed in future versions.
+     * XML formatting options are set with system properties, see {@link XMLUtils}.
+     * Please check the {@code org.apache.xml.security.ignoreLineBreaks} system property value.
+     */
+    @Deprecated
     public static boolean ignoreLineBreaks() {
         return ignoreLineBreaks;
     }
