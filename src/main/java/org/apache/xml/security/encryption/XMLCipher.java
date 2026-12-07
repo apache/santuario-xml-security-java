@@ -1390,8 +1390,12 @@ public final class XMLCipher {
         SecureRandom random
     ) throws XMLEncryptionException {
 
-        OAEPParameterSpec oaepParameters =
-                XMLCipherUtil.constructOAEPParameters(algorithm, digestAlg, mgfAlgorithm, oaepParams);
+        OAEPParameterSpec oaepParameters;
+        try {
+            oaepParameters = XMLCipherUtil.constructOAEPParameters(algorithm, digestAlg, mgfAlgorithm, oaepParams);
+        } catch (IllegalArgumentException e) {
+            throw new XMLEncryptionException(e);
+        }
         return encryptKey(doc, key, oaepParameters, random);
     }
 
@@ -1657,9 +1661,13 @@ public final class XMLCipher {
         if (XMLCipher.RSA_OAEP.equals(encryptionAlgorithm)
                 || XMLCipher.RSA_OAEP_11.equals(encryptionAlgorithm)) {
             LOG.log(Level.DEBUG,"EncryptedKey key algorithm is RSA OAEP");
-            return  XMLCipherUtil.constructOAEPParameters(
-                    encryptionAlgorithm, encMethod.getDigestAlgorithm(),
-                    encMethod.getMGFAlgorithm(), encMethod.getOAEPparams());
+            try {
+                return XMLCipherUtil.constructOAEPParameters(
+                        encryptionAlgorithm, encMethod.getDigestAlgorithm(),
+                        encMethod.getMGFAlgorithm(), encMethod.getOAEPparams());
+            } catch (IllegalArgumentException e) {
+                throw new XMLEncryptionException(e);
+            }
         }
 
         KeyInfoEnc keyInfo = encryptedKey.getKeyInfo() instanceof KeyInfoEnc ? (KeyInfoEnc) encryptedKey.getKeyInfo(): null;
