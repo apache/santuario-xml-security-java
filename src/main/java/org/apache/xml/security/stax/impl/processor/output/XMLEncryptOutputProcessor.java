@@ -210,6 +210,10 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
                                 String jceDigestAlgorithm = "SHA-1";
                                 if (encryptionKeyTransportDigestAlgorithm != null) {
                                     jceDigestAlgorithm = JCEMapper.translateURItoJCEID(encryptionKeyTransportDigestAlgorithm);
+                                    if (jceDigestAlgorithm == null) {
+                                        throw new XMLSecurityException("algorithms.NoSuchMap",
+                                                                       new Object[] {encryptionKeyTransportDigestAlgorithm});
+                                    }
                                 }
 
                                 PSource.PSpecified pSource = PSource.PSpecified.DEFAULT;

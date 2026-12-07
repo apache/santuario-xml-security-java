@@ -55,7 +55,7 @@ public class AgreementMethodImpl extends EncryptionElementProxy implements KeyIn
         org.slf4j.LoggerFactory.getLogger(AgreementMethodImpl.class.getName());
 
     private byte[] kaNonce;
-    private List<Element> agreementMethodInformation;
+    private final List<Element> agreementMethodInformation = new LinkedList<>();
     private KeyDerivationMethod keyDerivationMethod;
     private OriginatorKeyInfo originatorKeyInfo;
     private RecipientKeyInfo recipientKeyInfo;
@@ -97,7 +97,6 @@ public class AgreementMethodImpl extends EncryptionElementProxy implements KeyIn
     public AgreementMethodImpl(Document doc, String algorithm) {
         super(doc);
 
-        agreementMethodInformation = new LinkedList<>();
         URI tmpAlgorithm;
         try {
             tmpAlgorithm = new URI(algorithm);

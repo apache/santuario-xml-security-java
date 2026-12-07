@@ -107,6 +107,7 @@ public final class XMLCipherUtil {
      * @param mgfAlgorithmURI        the MGF algorithm URI if encryptionAlgorithmURI is RSA_OAEP_11, otherwise parameter is ignored
      * @param oaepParams             the OAEP parameters bytes
      * @return OAEPParameterSpec or null if encryptionAlgorithmURI is not RSA_OAEP or RSA_OAEP_11
+     * @throws IllegalArgumentException if digestAlgorithmURI is not a known algorithm
      */
     public static OAEPParameterSpec constructOAEPParameters(
             String encryptionAlgorithmURI,
@@ -120,6 +121,10 @@ public final class XMLCipherUtil {
             String jceDigestAlgorithm = "SHA-1";
             if (digestAlgorithmURI != null) {
                 jceDigestAlgorithm = JCEMapper.translateURItoJCEID(digestAlgorithmURI);
+                if (jceDigestAlgorithm == null) {
+                    throw new IllegalArgumentException(
+                        "Unknown digest algorithm [" + digestAlgorithmURI + "] for RSA-OAEP");
+                }
             }
 
             PSource.PSpecified pSource = oaepParams == null ?
