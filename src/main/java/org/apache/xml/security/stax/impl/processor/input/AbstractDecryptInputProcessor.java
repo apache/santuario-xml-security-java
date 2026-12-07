@@ -228,6 +228,11 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                 if (encryptedDataType.getId() == null) {
                     encryptedDataType.setId(IDGenerator.generateID(null));
                 }
+                //an EncryptedData of Type Content stands for the content of its parent element
+                if (SecurePart.Modifier.Content.getModifier().equals(encryptedDataType.getType())
+                    && xmlSecStartElement.getParentXMLSecStartElement() == null) {
+                    throw new XMLSecurityException("stax.encryption.contentWithoutParent");
+                }
 
                 InboundSecurityToken inboundSecurityToken =
                         getSecurityToken(inputProcessorChain, xmlSecStartElement, encryptedDataType);
