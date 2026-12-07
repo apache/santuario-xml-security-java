@@ -840,7 +840,7 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                     UncheckedXMLSecurityException uxse = (UncheckedXMLSecurityException) this.thrownException;
                     throw new XMLStreamException(uxse.getCause());
                 } else {
-                    throw new XMLStreamException(this.thrownException.getCause());
+                    throw new XMLStreamException(this.thrownException);
                 }
             }
         }
@@ -878,6 +878,16 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
 
         public InputStream getPipedInputStream() {
             return pipedInputStream;
+        }
+
+        private void closePipe() {
+            try {
+                //we have to close the pipe when an exception occurs. Otherwise we can run into a deadlock when an exception occurs
+                //before we have written any byte to the pipe.
+                this.pipedOutputStream.close();
+            } catch (IOException e1) { //NOPMD
+                //ignore since we will throw the original exception
+            }
         }
 
         private XMLSecEvent processNextEvent() throws XMLSecurityException, XMLStreamException {
@@ -958,14 +968,13 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                 LOG.log(Level.DEBUG, "Decryption thread finished");
 
             } catch (Exception e) {
-                try {
-                    //we have to close the pipe when an exception occurs. Otherwise we can run into a deadlock when an exception occurs
-                    //before we have written any byte to the pipe.
-                    this.pipedOutputStream.close();
-                } catch (IOException e1) { //NOPMD
-                    //ignore since we will throw the original exception below
-                }
+                closePipe();
                 throw new UncheckedXMLSecurityException(e);
+            } catch (Error e) { //NOPMD
+                // An Error (such as an OutOfMemoryError while GCM buffers the whole content) must
+                // close the pipe too, or a reader still waiting for the first byte waits forever
+                closePipe();
+                throw e;
             } finally {
                 // Clean the secret key from memory now that we're done with it
                 if (secretKey instanceof Destroyable) {

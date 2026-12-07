@@ -18,11 +18,18 @@
  */
 package org.apache.xml.security.test.dom.algorithms;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+
 import org.apache.xml.security.algorithms.JCEMapper;
 import org.apache.xml.security.algorithms.MessageDigestAlgorithm;
 import org.junit.jupiter.api.Test;
+import org.w3c.dom.Element;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class JCEMapperTest {
 
@@ -36,5 +43,28 @@ class JCEMapperTest {
         assertEquals("SHA-1", JCEMapper.translateURItoJCEID(MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA1));
     }
 
+    @Test
+    void testConfiguredAlgorithmWithoutProvider() throws Exception {
+        // As in a configuration file read by Init: no JCEProvider attribute means no provider
+        String uri = "urn:test:jcemapper:no-provider";
+        JCEMapper.register(uri, new JCEMapper.Algorithm(algorithmElement("")));
+        assertEquals("AES/CBC/ISO10126Padding", JCEMapper.translateURItoJCEID(uri));
+        assertNull(JCEMapper.getJCEProviderFromURI(uri));
+    }
 
+    @Test
+    void testConfiguredAlgorithmWithProvider() throws Exception {
+        String uri = "urn:test:jcemapper:provider";
+        JCEMapper.register(uri, new JCEMapper.Algorithm(algorithmElement(" JCEProvider=\"SunJCE\"")));
+        assertEquals("SunJCE", JCEMapper.getJCEProviderFromURI(uri));
+    }
+
+    private static Element algorithmElement(String extraAttributes) throws Exception {
+        String xml = "<Algorithm RequiredKey=\"AES\" JCEName=\"AES/CBC/ISO10126Padding\""
+            + " AlgorithmClass=\"BlockEncryption\"" + extraAttributes + "/>";
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        dbf.setNamespaceAware(true);
+        return dbf.newDocumentBuilder()
+            .parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))).getDocumentElement();
+    }
 }
