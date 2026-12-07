@@ -2379,6 +2379,24 @@ public class XMLCipher {
         }
 
         /**
+         * Returns the first child element with the given name. The XML Encryption schema places each
+         * of the elements read here directly in its parent, and a descendant can belong to a nested
+         * structure instead, such as an EncryptedKey in the KeyInfo of an EncryptedData.
+         */
+        private Element childElement(Element parent, String namespace, String localName) {
+            return XMLUtils.selectNode(parent.getFirstChild(), namespace, localName, 0);
+        }
+
+        private Element cipherDataElement(Element encryptedType) throws XMLEncryptionException {
+            Element cipherData = childElement(encryptedType, EncryptionConstants.EncryptionSpecNS,
+                                              EncryptionConstants._TAG_CIPHERDATA);
+            if (cipherData == null) {
+                throw new XMLEncryptionException("empty", "No xenc:CipherData child element");
+            }
+            return cipherData;
+        }
+
+        /**
          * @param element
          * @return a new CipherData
          * @throws XMLEncryptionException
@@ -2389,22 +2407,16 @@ public class XMLCipher {
             }
 
             int type = 0;
-            Element e = null;
-            if (element.getElementsByTagNameNS(
-                EncryptionConstants.EncryptionSpecNS,
-                EncryptionConstants._TAG_CIPHERVALUE).getLength() > 0
-            ) {
+            Element e = childElement(element, EncryptionConstants.EncryptionSpecNS,
+                                     EncryptionConstants._TAG_CIPHERVALUE);
+            if (e != null) {
                 type = CipherData.VALUE_TYPE;
-                e = (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_CIPHERVALUE).item(0);
-            } else if (element.getElementsByTagNameNS(
-                EncryptionConstants.EncryptionSpecNS,
-                EncryptionConstants._TAG_CIPHERREFERENCE).getLength() > 0) {
-                type = CipherData.REFERENCE_TYPE;
-                e = (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_CIPHERREFERENCE).item(0);
+            } else {
+                e = childElement(element, EncryptionConstants.EncryptionSpecNS,
+                                 EncryptionConstants._TAG_CIPHERREFERENCE);
+                if (e != null) {
+                    type = CipherData.REFERENCE_TYPE;
+                }
             }
 
             CipherData result = newCipherData(type);
@@ -2430,10 +2442,8 @@ public class XMLCipher {
             CipherReference result = new CipherReferenceImpl(uriAttr);
 
             // Find any Transforms
-            NodeList transformsElements =
-                element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_TRANSFORMS);
-            Element transformsElement = (Element) transformsElements.item(0);
+            Element transformsElement =
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_TRANSFORMS);
 
             if (transformsElement != null) {
                 LOG.debug("Creating a DSIG based Transforms element");
@@ -2466,17 +2476,7 @@ public class XMLCipher {
         EncryptedData newEncryptedData(Element element) throws XMLEncryptionException {
             EncryptedData result = null;
 
-            NodeList dataElements =
-                element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_CIPHERDATA);
-
-            // Need to get the last CipherData found, as earlier ones will
-            // be for elements in the KeyInfo lists
-
-            Element dataElement =
-                (Element) dataElements.item(dataElements.getLength() - 1);
-
-            CipherData data = newCipherData(dataElement);
+            CipherData data = newCipherData(cipherDataElement(element));
 
             result = newEncryptedData(data);
 
@@ -2486,9 +2486,7 @@ public class XMLCipher {
             result.setEncoding(element.getAttributeNS(null, Constants._ATT_ENCODING));
 
             Element encryptionMethodElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_ENCRYPTIONMETHOD).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_ENCRYPTIONMETHOD);
             if (null != encryptionMethodElement) {
                 result.setEncryptionMethod(newEncryptionMethod(encryptionMethodElement));
             }
@@ -2497,17 +2495,14 @@ public class XMLCipher {
             // TODO: Work out how to handle relative URI
 
             Element keyInfoElement =
-                (Element) element.getElementsByTagNameNS(
-                    Constants.SignatureSpecNS, Constants._TAG_KEYINFO).item(0);
+                childElement(element, Constants.SignatureSpecNS, Constants._TAG_KEYINFO);
             if (null != keyInfoElement) {
                 KeyInfo ki = newKeyInfo(keyInfoElement);
                 result.setKeyInfo(ki);
             }
 
             Element encryptionPropertiesElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_ENCRYPTIONPROPERTIES).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_ENCRYPTIONPROPERTIES);
             if (null != encryptionPropertiesElement) {
                 result.setEncryptionProperties(
                     newEncryptionProperties(encryptionPropertiesElement)
@@ -2524,13 +2519,8 @@ public class XMLCipher {
          */
         EncryptedKey newEncryptedKey(Element element) throws XMLEncryptionException {
             EncryptedKey result = null;
-            NodeList dataElements =
-                element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_CIPHERDATA);
-            Element dataElement =
-                (Element) dataElements.item(dataElements.getLength() - 1);
 
-            CipherData data = newCipherData(dataElement);
+            CipherData data = newCipherData(cipherDataElement(element));
             result = newEncryptedKey(data);
 
             result.setId(element.getAttributeNS(null, EncryptionConstants._ATT_ID));
@@ -2540,25 +2530,20 @@ public class XMLCipher {
             result.setRecipient(element.getAttributeNS(null, EncryptionConstants._ATT_RECIPIENT));
 
             Element encryptionMethodElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_ENCRYPTIONMETHOD).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_ENCRYPTIONMETHOD);
             if (null != encryptionMethodElement) {
                 result.setEncryptionMethod(newEncryptionMethod(encryptionMethodElement));
             }
 
             Element keyInfoElement =
-                (Element) element.getElementsByTagNameNS(
-                    Constants.SignatureSpecNS, Constants._TAG_KEYINFO).item(0);
+                childElement(element, Constants.SignatureSpecNS, Constants._TAG_KEYINFO);
             if (null != keyInfoElement) {
                 KeyInfo ki = newKeyInfo(keyInfoElement);
                 result.setKeyInfo(ki);
             }
 
             Element encryptionPropertiesElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_ENCRYPTIONPROPERTIES).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_ENCRYPTIONPROPERTIES);
             if (null != encryptionPropertiesElement) {
                 result.setEncryptionProperties(
                     newEncryptionProperties(encryptionPropertiesElement)
@@ -2566,17 +2551,13 @@ public class XMLCipher {
             }
 
             Element referenceListElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_REFERENCELIST).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_REFERENCELIST);
             if (null != referenceListElement) {
                 result.setReferenceList(newReferenceList(referenceListElement));
             }
 
             Element carriedNameElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_CARRIEDKEYNAME).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_CARRIEDKEYNAME);
             if (null != carriedNameElement) {
                 // CarriedKeyName is an xs:string, so an empty element is a valid (empty) name
                 result.setCarriedName(XMLUtils.getFullTextChildrenFromNode(carriedNameElement));
@@ -2616,9 +2597,7 @@ public class XMLCipher {
             EncryptionMethod result = newEncryptionMethod(encAlgorithm);
 
             Element keySizeElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_KEYSIZE).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_KEYSIZE);
             if (null != keySizeElement) {
                 String keySize = XMLUtils.getFullTextChildrenFromNode(keySizeElement).trim();
                 if (keySize.isEmpty()) {
@@ -2633,9 +2612,7 @@ public class XMLCipher {
             }
 
             Element oaepParamsElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_OAEPPARAMS).item(0);
+                childElement(element, EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_OAEPPARAMS);
             if (null != oaepParamsElement) {
                 // OAEPparams is xs:base64Binary, so an empty element decodes to an empty octet string
                 String oaepParams = XMLUtils.getFullTextChildrenFromNode(oaepParamsElement);
@@ -2648,17 +2625,15 @@ public class XMLCipher {
             }
 
             Element digestElement =
-                (Element) element.getElementsByTagNameNS(
-                    Constants.SignatureSpecNS, Constants._TAG_DIGESTMETHOD).item(0);
+                childElement(element, Constants.SignatureSpecNS, Constants._TAG_DIGESTMETHOD);
             if (digestElement != null) {
                 String digestAlgorithm = digestElement.getAttributeNS(null, "Algorithm");
                 result.setDigestAlgorithm(digestAlgorithm);
             }
 
             Element mgfElement =
-                (Element) element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpec11NS, EncryptionConstants._TAG_MGF).item(0);
-            if (mgfElement != null && !XMLCipher.RSA_OAEP.equals(algorithm)) {
+                childElement(element, EncryptionConstants.EncryptionSpec11NS, EncryptionConstants._TAG_MGF);
+            if (mgfElement != null && !XMLCipher.RSA_OAEP.equals(encAlgorithm)) {
                 String mgfAlgorithm = mgfElement.getAttributeNS(null, "Algorithm");
                 result.setMGFAlgorithm(mgfAlgorithm);
             }
@@ -2678,16 +2653,9 @@ public class XMLCipher {
 
             result.setId(element.getAttributeNS(null, EncryptionConstants._ATT_ID));
 
-            NodeList encryptionPropertyList =
-                element.getElementsByTagNameNS(
-                    EncryptionConstants.EncryptionSpecNS,
-                    EncryptionConstants._TAG_ENCRYPTIONPROPERTY);
-            int length = encryptionPropertyList.getLength();
-            for (int i = 0; i < length; i++) {
-                Node n = encryptionPropertyList.item(i);
-                if (null != n) {
-                    result.addEncryptionProperty(newEncryptionProperty((Element) n));
-                }
+            for (Element property : XMLUtils.selectNodes(element.getFirstChild(),
+                    EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_ENCRYPTIONPROPERTY)) {
+                result.addEncryptionProperty(newEncryptionProperty(property));
             }
 
             return result;
@@ -2716,38 +2684,25 @@ public class XMLCipher {
          * @return a new ReferenceList
          */
         ReferenceList newReferenceList(Element element) {
+            Element[] dataReferences = XMLUtils.selectNodes(element.getFirstChild(),
+                EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_DATAREFERENCE);
+            Element[] keyReferences = XMLUtils.selectNodes(element.getFirstChild(),
+                EncryptionConstants.EncryptionSpecNS, EncryptionConstants._TAG_KEYREFERENCE);
             int type = 0;
-            if (null != element.getElementsByTagNameNS(
-                EncryptionConstants.EncryptionSpecNS,
-                EncryptionConstants._TAG_DATAREFERENCE).item(0)) {
+            if (dataReferences.length > 0) {
                 type = ReferenceList.DATA_REFERENCE;
-            } else if (null != element.getElementsByTagNameNS(
-                EncryptionConstants.EncryptionSpecNS,
-                EncryptionConstants._TAG_KEYREFERENCE).item(0)) {
+            } else if (keyReferences.length > 0) {
                 type = ReferenceList.KEY_REFERENCE;
             }
 
             ReferenceList result = new ReferenceListImpl(type);
-            NodeList list = null;
             if (ReferenceList.DATA_REFERENCE == type) {
-                list =
-                    element.getElementsByTagNameNS(
-                        EncryptionConstants.EncryptionSpecNS,
-                        EncryptionConstants._TAG_DATAREFERENCE);
-                int drLength = list.getLength();
-                for (int i = 0; i < drLength; i++) {
-                    String uri = ((Element) list.item(i)).getAttributeNS(null, "URI");
-                    result.add(result.newDataReference(uri));
+                for (Element reference : dataReferences) {
+                    result.add(result.newDataReference(reference.getAttributeNS(null, "URI")));
                 }
             } else if (ReferenceList.KEY_REFERENCE == type) {
-                list =
-                    element.getElementsByTagNameNS(
-                        EncryptionConstants.EncryptionSpecNS,
-                        EncryptionConstants._TAG_KEYREFERENCE);
-                int krLength = list.getLength();
-                for (int i = 0; i < krLength; i++) {
-                    String uri = ((Element) list.item(i)).getAttributeNS(null, "URI");
-                    result.add(result.newKeyReference(uri));
+                for (Element reference : keyReferences) {
+                    result.add(result.newKeyReference(reference.getAttributeNS(null, "URI")));
                 }
             }
 
