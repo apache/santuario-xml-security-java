@@ -36,6 +36,7 @@ import org.apache.xml.security.keys.content.KeyInfoContent;
 import org.apache.xml.security.utils.*;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -43,8 +44,9 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.PublicKey;
 import java.util.Base64;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
-import java.util.LinkedList;
 import java.util.List;
 
 
@@ -55,8 +57,6 @@ import java.util.List;
 public class AgreementMethodImpl extends EncryptionElementProxy implements KeyInfoContent, AgreementMethod {
     protected static final Logger LOG = System.getLogger(AgreementMethodImpl.class.getName());
 
-    private byte[] kaNonce;
-    private final List<Element> agreementMethodInformation = new LinkedList<>();
     private KeyDerivationMethod keyDerivationMethod;
     private OriginatorKeyInfo originatorKeyInfo;
     private RecipientKeyInfo recipientKeyInfo;
@@ -132,34 +132,81 @@ public class AgreementMethodImpl extends EncryptionElementProxy implements KeyIn
 
     /**
      * {@inheritDoc}
+     *
+     * @return the decoded content of the <code>xenc:KA-Nonce</code> child element, or null if there is none
+     * @throws IllegalArgumentException if the <code>xenc:KA-Nonce</code> element is not valid base64
      */
     @Override
     public byte[] getKANonce() {
-        return kaNonce;
+        Element kaNonceElement =
+            XMLUtils.selectXencNode(getElement().getFirstChild(), EncryptionConstants._TAG_KA_NONCE, 0);
+        if (kaNonceElement == null) {
+            return null;
+        }
+        return XMLUtils.decode(XMLUtils.getFullTextChildrenFromNode(kaNonceElement));
     }
 
     /**
      * {@inheritDoc}
+     *
+     * The nonce is written as the <code>xenc:KA-Nonce</code> child element, which the schema
+     * places first. A null nonce removes the element.
      */
     @Override
     public void setKANonce(byte[] kanonce) {
-        kaNonce = kanonce;
+        Element existing;
+        while ((existing = XMLUtils.selectXencNode(getElement().getFirstChild(),
+                EncryptionConstants._TAG_KA_NONCE, 0)) != null) {
+            getElement().removeChild(existing);
+        }
+        if (kanonce != null) {
+            Element kaNonceElement =
+                XMLUtils.createElementInEncryptionSpace(getDocument(), EncryptionConstants._TAG_KA_NONCE);
+            kaNonceElement.appendChild(createText(XMLUtils.encodeToString(kanonce)));
+            getElement().insertBefore(kaNonceElement, firstChildElement());
+        }
     }
 
     /**
      * {@inheritDoc}
+     *
+     * These are the child elements in a namespace other than XML Encryption, other than the
+     * <code>xenc11:KeyDerivationMethod</code> returned by {@link #getKeyDerivationMethod()}.
      */
     @Override
     public Iterator<Element> getAgreementMethodInformation() {
-        return agreementMethodInformation.iterator();
+        List<Element> information = new ArrayList<>();
+        for (Node child = getElement().getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child.getNodeType() == Node.ELEMENT_NODE
+                && !EncryptionConstants.EncryptionSpecNS.equals(child.getNamespaceURI())
+                && !XMLUtils.elementIsInEncryption11Space((Element) child, EncryptionConstants._TAG_KEYDERIVATIONMETHOD)) {
+                information.add((Element) child);
+            }
+        }
+        return Collections.unmodifiableList(information).iterator();
     }
 
     /**
      * {@inheritDoc}
+     *
+     * The element is placed before any <code>xenc:OriginatorKeyInfo</code> and
+     * <code>xenc:RecipientKeyInfo</code>, as the schema orders them.
+     *
+     * @throws IllegalArgumentException if the element is in the XML Encryption namespace
      */
     @Override
     public void addAgreementMethodInformation(Element info) {
-        agreementMethodInformation.add(info);
+        if (EncryptionConstants.EncryptionSpecNS.equals(info.getNamespaceURI())) {
+            throw new IllegalArgumentException(
+                "AgreementMethod information must not be in the XML Encryption namespace");
+        }
+        Node before = XMLUtils.selectXencNode(getElement().getFirstChild(),
+            EncryptionConstants._TAG_ORIGINATORKEYINFO, 0);
+        if (before == null) {
+            before = XMLUtils.selectXencNode(getElement().getFirstChild(),
+                EncryptionConstants._TAG_RECIPIENTKEYINFO, 0);
+        }
+        getElement().insertBefore(info, before);
     }
 
     /**
@@ -167,7 +214,17 @@ public class AgreementMethodImpl extends EncryptionElementProxy implements KeyIn
      */
     @Override
     public void removeAgreementMethodInformation(Element info) {
-        agreementMethodInformation.remove(info);
+        if (info != null && info.getParentNode() == getElement()) {
+            getElement().removeChild(info);
+        }
+    }
+
+    private Node firstChildElement() {
+        Node child = getElement().getFirstChild();
+        while (child != null && child.getNodeType() != Node.ELEMENT_NODE) {
+            child = child.getNextSibling();
+        }
+        return child;
     }
 
     /**
