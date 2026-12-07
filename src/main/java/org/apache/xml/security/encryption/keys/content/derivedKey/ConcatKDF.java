@@ -137,8 +137,9 @@ public class ConcatKDF implements DerivationAlgorithm<ConcatKDFParams> {
         }
         String kdfP = kdfParameter.trim();
         int paramLen = kdfP.length();
-        // bit string must have two chars following by first byte defining the number of padding bits
-        if (paramLen < 4) {
+        // the bit string starts with two chars giving the number of padding bits; "00" alone is
+        // the empty bit string
+        if (paramLen < 2) {
             LOG.log(Level.ERROR, "ConcatKDF parameter is to short");
             throw new XMLEncryptionException( "KeyDerivation.TooShortParameter", kdfParameter);
         }
