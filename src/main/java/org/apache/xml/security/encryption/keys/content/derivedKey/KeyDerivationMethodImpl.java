@@ -62,7 +62,7 @@ public class KeyDerivationMethodImpl extends Encryption11ElementProxy implements
      */
     public void setAlgorithm(String algorithm) {
         if (algorithm != null) {
-            setLocalIdAttribute(EncryptionConstants._ATT_ALGORITHM, algorithm);
+            setLocalAttribute(EncryptionConstants._ATT_ALGORITHM, algorithm);
         }
     }
 
@@ -100,7 +100,7 @@ public class KeyDerivationMethodImpl extends Encryption11ElementProxy implements
                     XMLUtils.selectNode(getElement().getFirstChild(),
                             Constants.XML_DSIG_NS_MORE_21_04,
                             EncryptionConstants._TAG_HKDFPARAMS, 0);
-            kdfParams = new HKDFParamsImpl(hkdfParamsElement, Constants.XML_DSIG_NS_MORE_07_05);
+            kdfParams = new HKDFParamsImpl(hkdfParamsElement, getBaseURI());
         } else {
             throw new XMLSecurityException("KeyDerivation.NotSupportedParameter",  new Object[] {kdfAlgorithm});
         }

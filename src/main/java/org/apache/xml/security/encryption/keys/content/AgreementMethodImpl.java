@@ -109,13 +109,24 @@ public class AgreementMethodImpl extends EncryptionElementProxy implements KeyIn
     }
 
     /**
-     * Constructor AgreementMethodImpl based on XML {@link Element}.
+     * Constructor AgreementMethodImpl based on XML {@link Element}, with no base URI.
      *
      * @param element the XML {@link Element} containing AgreementMethod information
      * @throws XMLSecurityException if the AgreementMethod element has invalid XML structure
      */
     public AgreementMethodImpl(Element element) throws XMLSecurityException {
-        super(element, EncryptionConstants.EncryptionSpecNS);
+        this(element, null);
+    }
+
+    /**
+     * Constructor AgreementMethodImpl based on XML {@link Element}.
+     *
+     * @param element the XML {@link Element} containing AgreementMethod information
+     * @param baseURI the URI of the resource where the XML instance was stored
+     * @throws XMLSecurityException if the AgreementMethod element has invalid XML structure
+     */
+    public AgreementMethodImpl(Element element, String baseURI) throws XMLSecurityException {
+        super(element, baseURI);
     }
 
     /**
