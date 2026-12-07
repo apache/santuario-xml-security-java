@@ -27,6 +27,7 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 
 import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
 import javax.xml.stream.XMLStreamWriter;
 
 import org.apache.xml.security.algorithms.JCEMapper;
@@ -238,14 +239,15 @@ public class OutboundXMLSec {
                 new GenericOutboundSecurityToken(IDGenerator.generateID(null), SecurityTokenConstants.DefaultToken, transportKey, transportCerts);
 
         // Now sort out the session key
+        String encryptionSymAlgorithm = securityProperties.getEncryptionSymAlgorithm();
+        int keyLength = JCEMapper.getKeyLengthFromURI(encryptionSymAlgorithm);
         Key key = securityProperties.getEncryptionKey();
         if (key == null) {
             if (transportCert == null && transportKey == null) {
                 throw new XMLSecurityException("stax.encryption.encryptionKeyMissing");
             }
             // If none is configured then generate one
-            String keyAlgorithm =
-                JCEMapper.getJCEKeyAlgorithmFromURI(securityProperties.getEncryptionSymAlgorithm());
+            String keyAlgorithm = JCEMapper.getJCEKeyAlgorithmFromURI(encryptionSymAlgorithm);
             KeyGenerator keyGen;
             try {
                 keyGen = KeyGenerator.getInstance(keyAlgorithm);
@@ -253,14 +255,20 @@ public class OutboundXMLSec {
                 throw new XMLSecurityException(e);
             }
             //the sun JCE provider expects the real key size for 3DES (112 or 168 bit)
-            //whereas bouncy castle expects the block size of 128 or 192 bits
-            if (keyAlgorithm.contains("AES")) {
-                int keyLength =
-                    JCEMapper.getKeyLengthFromURI(securityProperties.getEncryptionSymAlgorithm());
+            //whereas bouncy castle expects the block size of 128 or 192 bits, so a 3DES key is
+            //left to the provider's default. Any other key (AES, Camellia, SEED) must have the
+            //length of the algorithm, not the provider's default length.
+            if (keyLength > 0 && !"DESede".equals(keyAlgorithm)) {
                 keyGen.init(keyLength);
             }
 
             key = keyGen.generateKey();
+        } else if (keyLength > 0 && key instanceof SecretKey && key.getEncoded() != null
+            && key.getEncoded().length * 8 != keyLength) {
+            // A key of another length would be used with the algorithm all the same, but the
+            // EncryptionMethod would not describe it, and a recipient may refuse it
+            throw new XMLSecurityException("stax.encryption.keyLengthMismatch",
+                new Object[] {key.getEncoded().length * 8, encryptionSymAlgorithm, keyLength});
         }
 
         final String securityTokenid = IDGenerator.generateID(null);
