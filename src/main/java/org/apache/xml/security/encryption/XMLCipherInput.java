@@ -164,6 +164,11 @@ public class XMLCipherInput {
 
         LOG.log(Level.DEBUG, "Encrypted octets:\n{0}", base64EncodedEncryptedOctets);
 
-        return XMLUtils.decode(base64EncodedEncryptedOctets);
+        try {
+            return XMLUtils.decode(base64EncodedEncryptedOctets);
+        } catch (IllegalArgumentException e) {
+            throw new XMLEncryptionException(e, "empty",
+                new Object[] {"The xenc:CipherValue element does not contain valid base64"});
+        }
     }
 }
