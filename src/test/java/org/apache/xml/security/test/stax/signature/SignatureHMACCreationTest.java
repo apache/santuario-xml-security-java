@@ -36,11 +36,16 @@ import org.apache.xml.security.stax.ext.SecurePart;
 import org.apache.xml.security.stax.ext.XMLSec;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
+import org.apache.xml.security.stax.securityToken.SecurityTokenConstants;
 import org.apache.xml.security.test.stax.utils.XmlReaderToWriter;
 import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * A set of test-cases for Signature creation with various HMAC algorithms
@@ -76,6 +81,50 @@ class SignatureHMACCreationTest extends AbstractSignatureCreationTest {
         try (InputStream is = new ByteArrayInputStream(output)) {
             document = XMLUtils.read(is, false);
         }
+
+        // Verify using DOM
+        verifyUsingDOM(document, key, properties.getSignatureSecureParts());
+    }
+
+    @Test
+    void testHMACSHA_256KeyName() throws Exception {
+        // Set up the Configuration
+        XMLSecurityProperties properties = new XMLSecurityProperties();
+        List<XMLSecurityConstants.Action> actions = new ArrayList<>();
+        actions.add(XMLSecurityConstants.SIGNATURE);
+        properties.setActions(actions);
+
+        // Set the key up: a secret key has no certificate, but can be named by a KeyName
+        byte[] hmacKey = "secret".getBytes(StandardCharsets.US_ASCII);
+        String signatureAlgorithm = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256";
+        SecretKey key = new SecretKeySpec(hmacKey, signatureAlgorithm);
+        properties.setSignatureKey(key);
+        properties.setSignatureKeyIdentifier(SecurityTokenConstants.KeyIdentifier_KeyName);
+        properties.setSignatureKeyName("SharedKey");
+
+        properties.setSignatureAlgorithm(signatureAlgorithm);
+
+        SecurePart securePart = new SecurePart(
+                new QName("urn:example:po", "PaymentInfo"),
+                SecurePart.Modifier.Content,
+                new String[]{"http://www.w3.org/2001/10/xml-exc-c14n#"},
+                "http://www.w3.org/2001/04/xmlenc#sha256");
+        properties.addSignaturePart(securePart);
+
+        byte[] output = process("ie/baltimore/merlin-examples/merlin-xmlenc-five/plaintext.xml", properties, null);
+        Document document;
+        try (InputStream is = new ByteArrayInputStream(output)) {
+            document = XMLUtils.read(is, false);
+        }
+
+        Element keyInfo = (Element) document.getElementsByTagNameNS(
+                XMLSecurityConstants.TAG_dsig_KeyInfo.getNamespaceURI(),
+                XMLSecurityConstants.TAG_dsig_KeyInfo.getLocalPart()).item(0);
+        NodeList keyNames = keyInfo.getElementsByTagNameNS(
+                XMLSecurityConstants.TAG_dsig_KeyName.getNamespaceURI(),
+                XMLSecurityConstants.TAG_dsig_KeyName.getLocalPart());
+        assertEquals(1, keyNames.getLength());
+        assertEquals("SharedKey", keyNames.item(0).getTextContent());
 
         // Verify using DOM
         verifyUsingDOM(document, key, properties.getSignatureSecureParts());
