@@ -26,7 +26,9 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -44,7 +46,10 @@ import org.apache.xml.security.encryption.XMLCipher;
 import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.stax.ext.InboundXMLSec;
 import org.apache.xml.security.stax.ext.XMLSec;
+import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
+import org.apache.xml.security.stax.securityEvent.AlgorithmSuiteSecurityEvent;
+import org.apache.xml.security.stax.securityEvent.SecurityEvent;
 import org.apache.xml.security.test.XmlSecTestEnvironment;
 import org.apache.xml.security.test.stax.utils.StAX2DOM;
 import org.apache.xml.security.utils.XMLUtils;
@@ -111,12 +116,17 @@ class EncryptedKeyLengthOracleTest {
     }
 
     private Throwable decryptFailure(byte[] encrypted, PrivateKey privateKey) throws Exception {
+        return decryptFailure(encrypted, privateKey, new ArrayList<>());
+    }
+
+    private Throwable decryptFailure(byte[] encrypted, PrivateKey privateKey, List<SecurityEvent> securityEvents)
+            throws Exception {
         XMLSecurityProperties properties = new XMLSecurityProperties();
         properties.setDecryptionKey(privateKey);
         InboundXMLSec inboundXMLSec = XMLSec.getInboundWSSec(properties);
         XMLStreamReader reader = xmlInputFactory.createXMLStreamReader(new ByteArrayInputStream(encrypted));
         XMLStreamException ex = assertThrows(XMLStreamException.class,
-            () -> StAX2DOM.readDoc(inboundXMLSec.processInMessage(reader, null, null)));
+            () -> StAX2DOM.readDoc(inboundXMLSec.processInMessage(reader, null, securityEvents::add)));
         Throwable root = ex;
         while (root.getCause() != null && root.getCause() != root) {
             root = root.getCause();
@@ -155,5 +165,44 @@ class EncryptedKeyLengthOracleTest {
         Throwable overlong = decryptFailure(encryptWithKeyCipherValue(publicKey, overlongKey), privateKey);
         assertEquals(failedDecryption.getClass(), overlong.getClass(),
             "an over-long key must fail like a failed key decryption");
+    }
+
+    /**
+     * The AlgorithmSuiteSecurityEvent of the content key, which a policy may check the key length
+     * of, must describe the key used for the content, not the key the EncryptedKey decrypted to.
+     */
+    @Test
+    void testWrongLengthKeyIsNotReportedInAlgorithmSuiteEvent() throws Exception {
+        KeyStore keyStore = XmlSecTestEnvironment.getTransmitterKeyStore();
+        X509Certificate cert = (X509Certificate) keyStore.getCertificate("transmitter");
+        PrivateKey privateKey = (PrivateKey) keyStore.getKey("transmitter",
+            XmlSecTestEnvironment.TRANSMITTER_KS_PASSWORD.toCharArray());
+        PublicKey publicKey = cert.getPublicKey();
+
+        byte[] garbage = new byte[256];
+        new SecureRandom().nextBytes(garbage);
+        byte[][] keyCipherValues = {
+            garbage,                                   // does not decrypt
+            rsaOaepEncrypt(publicKey, new byte[7]),    // decrypts to a short key
+            rsaOaepEncrypt(publicKey, new byte[40]),   // decrypts to a long key
+        };
+        for (byte[] keyCipherValue : keyCipherValues) {
+            List<SecurityEvent> securityEvents = new ArrayList<>();
+            decryptFailure(encryptWithKeyCipherValue(publicKey, keyCipherValue), privateKey, securityEvents);
+            assertEquals(List.of(128), contentKeyLengths(securityEvents));
+        }
+    }
+
+    private static List<Integer> contentKeyLengths(List<SecurityEvent> securityEvents) {
+        List<Integer> keyLengths = new ArrayList<>();
+        for (SecurityEvent securityEvent : securityEvents) {
+            if (securityEvent instanceof AlgorithmSuiteSecurityEvent) {
+                AlgorithmSuiteSecurityEvent event = (AlgorithmSuiteSecurityEvent) securityEvent;
+                if (XMLSecurityConstants.Enc.equals(event.getAlgorithmUsage())) {
+                    keyLengths.add(event.getKeyLength());
+                }
+            }
+        }
+        return keyLengths;
     }
 }

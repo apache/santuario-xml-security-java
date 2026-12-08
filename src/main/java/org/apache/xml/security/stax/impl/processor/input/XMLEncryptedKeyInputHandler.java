@@ -138,6 +138,12 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                     }
 
                     @Override
+                    protected Key prepareContentEncryptionKey(Key key, String algorithmURI) throws XMLSecurityException {
+                        // The key is itself the content key: it must not reveal its length
+                        return new SecretKeySpec(matchKeyLength(key.getEncoded(), algorithmURI), key.getAlgorithm());
+                    }
+
+                    @Override
                     public InboundSecurityToken getKeyWrappingToken() throws XMLSecurityException {
                         return getWrappingSecurityToken(this);
                     }
