@@ -18,14 +18,20 @@
  */
 package org.apache.xml.security.keys.content;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Map;
 
+import org.apache.xml.security.exceptions.DERDecodingException;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.utils.Constants;
+import org.apache.xml.security.utils.DERDecoderUtils;
 import org.apache.xml.security.utils.Signature11ElementProxy;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -41,6 +47,24 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
             "DiffieHellman", "DH", "XDH", "X25519", "X448",
             "EdDSA", "Ed25519", "Ed448",
             "RSASSA-PSS"};
+
+    /**
+     * The JCA key types to decode a key with, by the algorithm OID of its SubjectPublicKeyInfo. A
+     * KeyFactory of another type may accept the encoding of a key that is not of its type: the DSA
+     * KeyFactory, for one, does not check the OID, and decodes for example an X448 key whose bytes
+     * start with a DER INTEGER as a DSA key.
+     */
+    private static final Map<String, String[]> KEY_TYPES_BY_OID = Map.of(
+            "1.2.840.113549.1.1.1", new String[] {"RSA"},
+            "1.2.840.113549.1.1.10", new String[] {"RSASSA-PSS"},
+            "1.2.840.10040.4.1", new String[] {"DSA"},
+            "1.2.840.10045.2.1", new String[] {"EC"},
+            "1.2.840.113549.1.3.1", new String[] {"DiffieHellman", "DH"},
+            "1.2.840.10046.2.1", new String[] {"DiffieHellman", "DH"},
+            "1.3.101.110", new String[] {"X25519", "XDH"},
+            "1.3.101.111", new String[] {"X448", "XDH"},
+            "1.3.101.112", new String[] {"Ed25519", "EdDSA"},
+            "1.3.101.113", new String[] {"Ed448", "EdDSA"});
 
     /**
      * Constructor DEREncodedKeyValue
@@ -111,8 +135,14 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
     public PublicKey getPublicKey() throws XMLSecurityException {
         byte[] encodedKey = getBytesFromTextChild();
 
-        // Iterate over the supported key types until one produces a public key.
-        for (String keyType : supportedKeyTypes) {
+        // Decode the key with the key type its algorithm OID names, if known. Otherwise iterate
+        // over the supported key types until one produces a public key.
+        String algorithmOID = getAlgorithmOID(encodedKey);
+        String[] keyTypes = algorithmOID == null ? null : KEY_TYPES_BY_OID.get(algorithmOID);
+        if (keyTypes == null) {
+            keyTypes = supportedKeyTypes;
+        }
+        for (String keyType : keyTypes) {
             try {
                 KeyFactory keyFactory = KeyFactory.getInstance(keyType);
                 X509EncodedKeySpec keySpec = new X509EncodedKeySpec(encodedKey);
@@ -125,6 +155,18 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
             }
         }
         throw new XMLSecurityException("DEREncodedKeyValue.UnsupportedEncodedKey");
+    }
+
+    /**
+     * Returns the algorithm OID of the given SubjectPublicKeyInfo, or null if it cannot be read.
+     */
+    private static String getAlgorithmOID(byte[] encodedKey) {
+        try (InputStream inputStream = new ByteArrayInputStream(encodedKey)) {
+            return DERDecoderUtils.decodeOID(DERDecoderUtils.getAlgorithmIdBytes(inputStream));
+        } catch (DERDecodingException | IOException | RuntimeException e) { //NOPMD
+            // Not decodable here: leave it to the KeyFactories
+            return null;
+        }
     }
 
     /**

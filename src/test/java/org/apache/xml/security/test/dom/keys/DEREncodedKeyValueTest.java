@@ -18,10 +18,13 @@
  */
 package org.apache.xml.security.test.dom.keys;
 
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.*;
+import java.security.interfaces.XECPublicKey;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 
 import org.apache.xml.security.keys.content.DEREncodedKeyValue;
 import org.apache.xml.security.test.XmlSecTestEnvironment;
@@ -32,6 +35,8 @@ import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -215,6 +220,39 @@ class DEREncodedKeyValueTest {
 
         DEREncodedKeyValue derEncodedKeyValue = new DEREncodedKeyValue(TestUtils.newDocument(), xecKeyControl);
         assertArrayEquals(xecKeyControl.getEncoded(), derEncodedKeyValue.getBytesFromTextChild());
+    }
+
+    /**
+     * The bytes of an XDH key may start with a DER INTEGER header, which a KeyFactory that does not
+     * check the algorithm OID (such as the DSA one) accepts: the key must still decode as an XDH key.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"X25519", "X448"})
+    void testXECPublicKeyThatLooksLikeDERInteger(String algorithm) throws Exception {
+        Assumptions.assumeTrue(JDKTestUtils.isAlgorithmSupportedByJDK(algorithm),
+            "Skip tests since " + algorithm + " is not supported");
+        boolean x25519 = "X25519".equals(algorithm);
+        byte[] prefix = x25519
+            ? new byte[] {0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00}
+            : new byte[] {0x30, 0x42, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6f, 0x03, 0x39, 0x00};
+        byte[] u = new byte[x25519 ? 32 : 56];
+        Arrays.fill(u, (byte) 0x11);
+        // A DER INTEGER of four bytes, followed by trailing bytes
+        u[0] = 0x02;
+        u[1] = 0x04;
+        byte[] encodedKey = Arrays.copyOf(prefix, prefix.length + u.length);
+        System.arraycopy(u, 0, encodedKey, prefix.length, u.length);
+
+        DEREncodedKeyValue derEncodedKeyValue = new DEREncodedKeyValue(TestUtils.newDocument(), encodedKey);
+        PublicKey publicKey = derEncodedKeyValue.getPublicKey();
+        assertInstanceOf(XECPublicKey.class, publicKey);
+        // Compare the u-coordinate (little-endian in the encoding), not the encoding: some JDKs
+        // re-encode an XDH key with NULL algorithm parameters
+        byte[] bigEndianU = new byte[u.length];
+        for (int i = 0; i < u.length; i++) {
+            bigEndianU[i] = u[u.length - 1 - i];
+        }
+        assertEquals(new BigInteger(1, bigEndianU), ((XECPublicKey) publicKey).getU());
     }
 
     @Test
