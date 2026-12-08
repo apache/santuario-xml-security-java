@@ -1569,7 +1569,9 @@ public final class XMLCipher {
 
         validateEncryptionMethodAlgorithm(encryptedKey.getEncryptionMethod().getAlgorithm());
 
-        if (key == null) {
+        // A KEK resolved from this EncryptedKey is for this operation only: it is not kept for later ones
+        Key kek = key;
+        if (kek == null) {
             LOG.log(Level.DEBUG, "Trying to find a KEK via key resolvers");
 
             KeyInfo ki = encryptedKey.getKeyInfo();
@@ -1579,16 +1581,16 @@ public final class XMLCipher {
                     String keyWrapAlg = encryptedKey.getEncryptionMethod().getAlgorithm();
                     String keyType = JCEMapper.getJCEKeyAlgorithmFromURI(keyWrapAlg);
                     if ( "RSA".equals(keyType) || "EC".equals(keyType)) {
-                        key = ki.getPrivateKey();
+                        kek = ki.getPrivateKey();
                     } else {
-                        key = ki.getSecretKey();
+                        kek = ki.getSecretKey();
                     }
                 }
                 catch (Exception e) {
                     LOG.log(Level.DEBUG, e.getMessage(), e);
                 }
             }
-            if (key == null) {
+            if (kek == null) {
                 LOG.log(Level.ERROR, "XMLCipher::decryptKey unable to resolve a KEK");
                 throw new XMLEncryptionException("empty", "Unable to decrypt without a KEK");
             }
@@ -1618,7 +1620,7 @@ public final class XMLCipher {
 
         AlgorithmParameterSpec params;
         try {
-            params = getAlgorithmParameters(encryptedKey);
+            params = getAlgorithmParameters(encryptedKey, kek);
         } catch (XMLSecurityException e) {
             throw new XMLEncryptionException(e);
         }
@@ -1626,9 +1628,9 @@ public final class XMLCipher {
         try {
 
             if (params == null) {
-                c.init(Cipher.UNWRAP_MODE, key);
+                c.init(Cipher.UNWRAP_MODE, kek);
             } else if (params instanceof OAEPParameterSpec) {
-                c.init(Cipher.UNWRAP_MODE, key, params);
+                c.init(Cipher.UNWRAP_MODE, kek, params);
             }
             if (params instanceof KeyAgreementParameters) {
                 Key wrapKey = KeyUtils.aesWrapKeyWithDHGeneratedKey((KeyAgreementParameters) params);
@@ -1685,10 +1687,11 @@ public final class XMLCipher {
      *  Method resolves the EncryptedKey  using the EncryptedKeyResolver
      *
      * @param encryptedKey
+     * @param kek the key encryption key the EncryptedKey is decrypted with
      * @return
      * @throws XMLEncryptionException
      */
-    private AlgorithmParameterSpec getAlgorithmParameters(EncryptedKey encryptedKey) throws XMLSecurityException {
+    private AlgorithmParameterSpec getAlgorithmParameters(EncryptedKey encryptedKey, Key kek) throws XMLSecurityException {
         if (encryptedKey == null
             || encryptedKey.getEncryptionMethod() == null
             || encryptedKey.getEncryptionMethod().getAlgorithm() == null) {
@@ -1712,7 +1715,7 @@ public final class XMLCipher {
         }
 
         KeyInfoEnc keyInfo = encryptedKey.getKeyInfo() instanceof KeyInfoEnc ? (KeyInfoEnc) encryptedKey.getKeyInfo(): null;
-        return constructKeyAgreementParameters(keyInfo, encryptionAlgorithm);
+        return constructKeyAgreementParameters(keyInfo, encryptionAlgorithm, kek);
     }
 
     /**
@@ -1722,19 +1725,21 @@ public final class XMLCipher {
      *
      * @param keyInfo   the KeyInfoEnc object containing the key agreement data
      * @param encryptionAlgorithm the encryption algorithm
+     * @param kek the key encryption key: for key agreement, the recipient's private key
      *
      * @return KeyAgreementParameters object containing the key agreement data
      *       or null if the key agreement data is not present or the provided key is not a PrivateKey
      */
     private KeyAgreementParameters constructKeyAgreementParameters(KeyInfoEnc keyInfo,
-                                                                   String encryptionAlgorithm) throws XMLSecurityException {
+                                                                   String encryptionAlgorithm,
+                                                                   Key kek) throws XMLSecurityException {
 
         if (keyInfo == null || !keyInfo.containsAgreementMethod() ) {
             LOG.log(Level.DEBUG,"EncryptedKey key does not contain AgreementMethod data");
             return null;
         }
 
-        if (!(this.key instanceof PrivateKey)) {
+        if (!(kek instanceof PrivateKey)) {
             LOG.log(Level.INFO,"The EncryptedKey key is using Key agreement data, " +
                     "but provided key is not a PrivateKey. Skipping Key Agreement data processing.");
             // do not throw error because of the legacy reasons to allow users to resolve
@@ -1746,7 +1751,7 @@ public final class XMLCipher {
         LOG.log(Level.DEBUG,"EncryptedKey key is using Key agreement data");
         AgreementMethod agreementMethod = keyInfo.itemAgreementMethod(0);
         return XMLCipherUtil.constructRecipientKeyAgreementParameters(encryptionAlgorithm,
-                agreementMethod, (PrivateKey) this.key);
+                agreementMethod, (PrivateKey) kek);
     }
 
     /**
@@ -1994,8 +1999,8 @@ public final class XMLCipher {
                     resolver = new EncryptedKeyResolver(encMethodAlgorithm, kek, internalKeyResolvers);
                     ki.registerInternalKeyResolver(resolver);
                     ki.setSecureValidation(secureValidation);
-                    key = ki.getSecretKey();
-                    decryptionKey = key;
+                    // The key is for this operation only: it is not kept for later ones
+                    decryptionKey = ki.getSecretKey();
                 } catch (KeyResolverException kre) {
                     LOG.log(Level.DEBUG, kre.getMessage(), kre);
                 }
