@@ -83,7 +83,7 @@ public class HKDFParamsImpl extends ElementProxy implements KDFParams {
      */
     public String getPRFAlgorithm() {
         Element prfElement =
-                XMLUtils.selectXenc11Node(getElement().getFirstChild(), EncryptionConstants._TAG_PRF, 0);
+                XMLUtils.selectNode(getElement().getFirstChild(), getBaseNamespace(), EncryptionConstants._TAG_PRF, 0);
         if (prfElement != null) {
             return prfElement.getAttributeNS(null, Constants._ATT_ALGORITHM);
         }
