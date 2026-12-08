@@ -267,7 +267,8 @@ public abstract class AbstractSignatureEndingOutputProcessor extends AbstractBuf
             attributes = Collections.emptyList();
         }
 
-        if (!getSecurityProperties().getSignatureKeyIdentifiers().contains(SecurityTokenConstants.KeyIdentifier_NoKeyInfo)) {
+        if (!getSecurityProperties().getSignatureKeyIdentifiers().contains(SecurityTokenConstants.KeyIdentifier_NoKeyInfo)
+            && hasKeyInfoContentForSignature(wrappingSecurityToken)) {
             createStartElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsig_KeyInfo, false, attributes);
             createKeyInfoStructureForSignature(subOutputProcessorChain, wrappingSecurityToken, getSecurityProperties().isUseSingleCert());
             createEndElementAndOutputAsEvent(subOutputProcessorChain, XMLSecurityConstants.TAG_dsig_KeyInfo);
@@ -297,6 +298,19 @@ public abstract class AbstractSignatureEndingOutputProcessor extends AbstractBuf
             OutputProcessorChain outputProcessorChain,
             OutboundSecurityToken securityToken,
             boolean useSingleCertificate) throws XMLStreamException, XMLSecurityException;
+
+    /**
+     * Returns whether {@link #createKeyInfoStructureForSignature} writes any content for the given
+     * signing token. If it does not, no KeyInfo is written, as an empty KeyInfo is not valid. This
+     * implementation returns true.
+     *
+     * @param securityToken the signing token
+     * @return whether there is KeyInfo content to write for the signing token
+     * @throws XMLSecurityException if the token cannot be inspected
+     */
+    protected boolean hasKeyInfoContentForSignature(OutboundSecurityToken securityToken) throws XMLSecurityException {
+        return true;
+    }
 
 
     protected static class SignedInfoProcessor extends AbstractOutputProcessor {

@@ -150,6 +150,14 @@ public class XMLSignatureEndingOutputProcessor extends AbstractSignatureEndingOu
     }
 
     @Override
+    protected boolean hasKeyInfoContentForSignature(OutboundSecurityToken securityToken) throws XMLSecurityException {
+        // A secret key has no certificate or public key: only a KeyName can name it
+        return securityToken.getX509Certificates() != null
+            || securityToken.getPublicKey() != null
+            || getSecurityProperties().getSignatureKeyIdentifiers().contains(SecurityTokenConstants.KeyIdentifier_KeyName);
+    }
+
+    @Override
     protected void createKeyInfoStructureForSignature(
             OutputProcessorChain outputProcessorChain,
             OutboundSecurityToken securityToken,

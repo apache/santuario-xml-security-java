@@ -93,6 +93,11 @@ public class SignatureHMACCreationTest extends AbstractSignatureCreationTest {
             document = XMLUtils.read(is, false);
         }
 
+        // There is nothing to name the secret key by: no KeyInfo, rather than an empty one
+        assertEquals(0, document.getElementsByTagNameNS(
+                XMLSecurityConstants.TAG_dsig_KeyInfo.getNamespaceURI(),
+                XMLSecurityConstants.TAG_dsig_KeyInfo.getLocalPart()).getLength());
+
         // Verify using DOM
         verifyUsingDOM(document, key, properties.getSignatureSecureParts());
     }
