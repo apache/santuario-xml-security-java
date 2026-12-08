@@ -287,6 +287,15 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
                         SecurityTokenConstants.KeyIdentifier keyIdentifier =
                             getSecurityProperties().getEncryptionKeyIdentifier();
 
+                        if (SecurityTokenConstants.KeyIdentifier_KeyName.equals(keyIdentifier)) {
+                            // A KeyName needs no certificate: write it whatever the key wrapping key is
+                            createStartElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig_KeyInfo, true, null);
+                            XMLSecurityUtils.createKeyNameTokenStructure(this, outputProcessorChain,
+                                                                         getSecurityProperties().getEncryptionKeyName());
+                            createEndElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig_KeyInfo);
+                            return;
+                        }
+
                         X509Certificate[] x509Certificates = securityToken.getX509Certificates();
                         if (x509Certificates == null) {
                             if (securityToken.getPublicKey() != null
@@ -313,9 +322,6 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
                                 XMLSecurityUtils.createX509CertificateStructure(this, outputProcessorChain, x509Certificates);
                             } else if (SecurityTokenConstants.KeyIdentifier_X509SubjectName.equals(keyIdentifier)) {
                                 XMLSecurityUtils.createX509SubjectNameStructure(this, outputProcessorChain, x509Certificates);
-                            } else if (SecurityTokenConstants.KeyIdentifier_KeyName.equals(keyIdentifier)) {
-                                String keyName = getSecurityProperties().getEncryptionKeyName();
-                                XMLSecurityUtils.createKeyNameTokenStructure(this, outputProcessorChain, keyName);
                             } else {
                                 throw new XMLSecurityException("stax.unsupportedToken",
                                                                new Object[] {keyIdentifier});
