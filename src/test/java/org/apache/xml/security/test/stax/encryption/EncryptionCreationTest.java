@@ -63,6 +63,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -482,6 +483,61 @@ public class EncryptionCreationTest {
         assertEquals(nodeList.getLength(), 1);
     }
 
+    // Test encryption using a generated AES 128 bit key that is encrypted using an AES 192 bit key named by a KeyName.
+    @Test
+    void testAES128ElementAES192KWCipherKeyNameReference() throws Exception {
+        // Set up the Configuration
+        XMLSecurityProperties properties = new XMLSecurityProperties();
+        List<XMLSecurityConstants.Action> actions = new ArrayList<>();
+        actions.add(XMLSecurityConstants.ENCRYPTION);
+        properties.setActions(actions);
+
+        // Set the key up
+        byte[] bits192 = "abcdefghijklmnopqrstuvwx".getBytes();
+        SecretKey transportKey = new SecretKeySpec(bits192, "AES");
+        properties.setEncryptionKeyTransportAlgorithm("http://www.w3.org/2001/04/xmlenc#kw-aes192");
+        properties.setEncryptionTransportKey(transportKey);
+        properties.setEncryptionKeyIdentifier(SecurityTokenConstants.KeyIdentifier_KeyName);
+        properties.setEncryptionKeyName("SharedKey");
+
+        KeyGenerator keygen = KeyGenerator.getInstance("AES");
+        keygen.init(128);
+        SecretKey key = keygen.generateKey();
+        properties.setEncryptionKey(key);
+        properties.setEncryptionSymAlgorithm("http://www.w3.org/2001/04/xmlenc#aes128-cbc");
+
+        SecurePart securePart =
+               new SecurePart(new QName("urn:example:po", "PaymentInfo"), SecurePart.Modifier.Element);
+        properties.addEncryptionPart(securePart);
+
+        OutboundXMLSec outboundXMLSec = XMLSec.getOutboundXMLSec(properties);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        XMLStreamWriter xmlStreamWriter = outboundXMLSec.processOutMessage(baos, StandardCharsets.UTF_8.name());
+
+        InputStream sourceDocument =
+                this.getClass().getClassLoader().getResourceAsStream(
+                        "ie/baltimore/merlin-examples/merlin-xmlenc-five/plaintext.xml");
+        XMLStreamReader xmlStreamReader = xmlInputFactory.createXMLStreamReader(sourceDocument);
+
+        XmlReaderToWriter.writeAll(xmlStreamReader, xmlStreamWriter);
+        xmlStreamWriter.close();
+
+        Document document;
+        try (InputStream is = new ByteArrayInputStream(baos.toByteArray())) {
+            document = XMLUtils.read(is, false);
+        }
+
+        assertEncryptedKeyKeyName(document, "SharedKey");
+
+        // Decrypt using DOM API
+        Document doc =
+            decryptUsingDOM("http://www.w3.org/2001/04/xmlenc#aes128-cbc", null, transportKey, document);
+
+        // Check the CreditCard decrypted ok
+        NodeList nodeList = doc.getElementsByTagNameNS("urn:example:po", "CreditCard");
+        assertEquals(nodeList.getLength(), 1);
+    }
+
     // Test encryption using a generated AES 256 bit key that is encrypted using an RSA key.
     @Test
     public void testAES256ElementRSAKWCipherUsingKEKOutbound() throws Exception {
@@ -667,6 +723,9 @@ public class EncryptionCreationTest {
         try (InputStream is = new ByteArrayInputStream(baos.toByteArray())) {
             document = XMLUtils.read(is, false);
         }
+
+        // The transport key has no certificate: the KeyName is written all the same
+        assertEncryptedKeyKeyName(document, "PublicKey");
 
         NodeList nodeList = document.getElementsByTagNameNS("urn:example:po", "PaymentInfo");
         assertEquals(nodeList.getLength(), 0);
@@ -1782,6 +1841,21 @@ public class EncryptionCreationTest {
     /**
      * Decrypt the document using DOM API and run some tests on the decrypted Document.
      */
+    private static void assertEncryptedKeyKeyName(Document document, String expectedKeyName) {
+        Element encryptedKey = (Element) document.getElementsByTagNameNS(
+                XMLSecurityConstants.TAG_xenc_EncryptedKey.getNamespaceURI(),
+                XMLSecurityConstants.TAG_xenc_EncryptedKey.getLocalPart()
+            ).item(0);
+        assertNotNull(encryptedKey);
+        NodeList keyNames = encryptedKey.getElementsByTagNameNS(
+                XMLSecurityConstants.TAG_dsig_KeyName.getNamespaceURI(),
+                XMLSecurityConstants.TAG_dsig_KeyName.getLocalPart()
+            );
+        assertEquals(1, keyNames.getLength());
+        assertEquals(XMLSecurityConstants.TAG_dsig_KeyInfo.getLocalPart(), keyNames.item(0).getParentNode().getLocalName());
+        assertEquals(expectedKeyName, keyNames.item(0).getTextContent());
+    }
+
     private Document decryptUsingDOM(
         String algorithm,
         SecretKey secretKey,
