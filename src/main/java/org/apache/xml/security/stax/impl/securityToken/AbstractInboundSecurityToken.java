@@ -123,33 +123,77 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
         testAndSetInvocation();
         try {
             Key key = getKey(algorithmURI, algorithmUsage, correlationID);
-            if (key != null && this.inboundSecurityContext != null) {
-                AlgorithmSuiteSecurityEvent algorithmSuiteSecurityEvent = new AlgorithmSuiteSecurityEvent();
-                algorithmSuiteSecurityEvent.setAlgorithmURI(algorithmURI);
-                algorithmSuiteSecurityEvent.setAlgorithmUsage(algorithmUsage);
-                algorithmSuiteSecurityEvent.setCorrelationID(correlationID);
-
-                if (SecurityTokenConstants.DerivedKeyToken.equals(getTokenType())) {
-                    algorithmSuiteSecurityEvent.setDerivedKey(true);
-                }
-                if (key instanceof RSAKey) {
-                    algorithmSuiteSecurityEvent.setKeyLength(((RSAKey) key).getModulus().bitLength());
-                } else if (key instanceof DSAKey) {
-                    algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) key).getParams().getP().bitLength());
-                } else if (key instanceof ECKey) {
-                    algorithmSuiteSecurityEvent.setKeyLength(((ECKey) key).getParams().getOrder().bitLength());
-                } else if (key instanceof SecretKey) {
-                    algorithmSuiteSecurityEvent.setKeyLength(key.getEncoded().length * 8);
-                } else {
-                    throw new XMLSecurityException("java.security.UnknownKeyType",
-                                                   new Object[] {key.getClass().getName()});
-                }
-                this.inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
-            }
+            registerKeyAlgorithmSuiteSecurityEvent(key, algorithmURI, algorithmUsage, correlationID);
             return key;
         } finally {
             unsetInvocation();
         }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * The key is that of {@link #getKey}, prepared by {@link #prepareContentEncryptionKey}, and the
+     * AlgorithmSuiteSecurityEvent describes the prepared key: the key that will be used.
+     */
+    @Override
+    public Key getContentEncryptionKey(String algorithmURI, String correlationID) throws XMLSecurityException {
+        if (correlationID == null) {
+            throw new IllegalArgumentException("correlationID must not be null");
+        }
+        testAndSetInvocation();
+        try {
+            Key key = getKey(algorithmURI, XMLSecurityConstants.Enc, correlationID);
+            if (key != null) {
+                key = prepareContentEncryptionKey(key, algorithmURI);
+            }
+            registerKeyAlgorithmSuiteSecurityEvent(key, algorithmURI, XMLSecurityConstants.Enc, correlationID);
+            return key;
+        } finally {
+            unsetInvocation();
+        }
+    }
+
+    /**
+     * Prepares the key of this token for direct use as the content encryption key of the given
+     * algorithm. This implementation returns the key as it is.
+     *
+     * @param key the key of this token
+     * @param algorithmURI the content encryption algorithm
+     * @return the key to decrypt the content with
+     * @throws XMLSecurityException if the key cannot be prepared
+     */
+    protected Key prepareContentEncryptionKey(Key key, String algorithmURI) throws XMLSecurityException {
+        return key;
+    }
+
+    private void registerKeyAlgorithmSuiteSecurityEvent(Key key, String algorithmURI,
+                                                        XMLSecurityConstants.AlgorithmUsage algorithmUsage,
+                                                        String correlationID) throws XMLSecurityException {
+        if (key == null || this.inboundSecurityContext == null) {
+            return;
+        }
+        AlgorithmSuiteSecurityEvent algorithmSuiteSecurityEvent = new AlgorithmSuiteSecurityEvent();
+        algorithmSuiteSecurityEvent.setAlgorithmURI(algorithmURI);
+        algorithmSuiteSecurityEvent.setAlgorithmUsage(algorithmUsage);
+        algorithmSuiteSecurityEvent.setCorrelationID(correlationID);
+
+        if (SecurityTokenConstants.DerivedKeyToken.equals(getTokenType())) {
+            algorithmSuiteSecurityEvent.setDerivedKey(true);
+        }
+        if (key instanceof RSAKey) {
+            algorithmSuiteSecurityEvent.setKeyLength(((RSAKey) key).getModulus().bitLength());
+        } else if (key instanceof DSAKey) {
+            algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) key).getParams().getP().bitLength());
+        } else if (key instanceof ECKey) {
+            algorithmSuiteSecurityEvent.setKeyLength(((ECKey) key).getParams().getOrder().bitLength());
+        } else if (key instanceof SecretKey) {
+            algorithmSuiteSecurityEvent.setKeyLength(key.getEncoded().length * 8);
+        } else {
+            throw new XMLSecurityException("java.security.UnknownKeyType",
+                                           new Object[] {key.getClass().getName()});
+        }
+        this.inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
     }
 
     protected PublicKey getPubKey(String algorithmURI, XMLSecurityConstants.AlgorithmUsage algorithmUsage,

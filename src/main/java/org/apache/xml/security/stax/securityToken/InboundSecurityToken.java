@@ -48,6 +48,22 @@ public interface InboundSecurityToken extends SecurityToken {
     Key getSecretKey(String algorithmURI, XMLSecurityConstants.AlgorithmUsage algorithmUsage, String correlationID) throws XMLSecurityException;
 
     /**
+     * Returns the secret key of this token for direct use as the content encryption key of the
+     * given algorithm, prepared for that use, as is the AlgorithmSuiteSecurityEvent describing it.
+     * A token that refers to another token should return that token's content encryption key.
+     * This implementation returns {@link #getSecretKey(String, XMLSecurityConstants.AlgorithmUsage, String)}
+     * with the {@link XMLSecurityConstants#Enc} usage.
+     *
+     * @param algorithmURI the content encryption algorithm
+     * @param correlationID the ID of the EncryptedData
+     * @return the key to decrypt the content with, or null if there is none
+     * @throws XMLSecurityException if the key cannot be obtained
+     */
+    default Key getContentEncryptionKey(String algorithmURI, String correlationID) throws XMLSecurityException {
+        return getSecretKey(algorithmURI, XMLSecurityConstants.Enc, correlationID);
+    }
+
+    /**
      * Returns the public key if one exist for this token type
      *
      * @param algorithmURI

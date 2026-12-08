@@ -314,8 +314,9 @@ public abstract class AbstractDecryptInputProcessor extends AbstractInputProcess
                 } else {
                     //create a new Thread for streaming decryption
                     DecryptionThread decryptionThread = new DecryptionThread(subInputProcessorChain, isSecurityHeaderEvent, nextEvent);
+                    // The key as it will be used, and the AlgorithmSuiteSecurityEvent describing it
                     Key decryptionKey =
-                        inboundSecurityToken.getSecretKey(algorithmURI, XMLSecurityConstants.Enc, encryptedDataType.getId());
+                        inboundSecurityToken.getContentEncryptionKey(algorithmURI, encryptedDataType.getId());
                     byte[] keyBytes = decryptionKey.getEncoded();
                     if (SecurityTokenConstants.KeyIdentifier_EncryptedKey.equals(inboundSecurityToken.getKeyIdentifier())) {
                         // A key taken directly from an EncryptedKey must not reveal its length
