@@ -195,8 +195,15 @@ public class XMLSignatureEndingOutputProcessor extends AbstractSignatureEndingOu
                     createEndElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig_X509Data);
                 }
             }
-        } else if (securityToken.getPublicKey() != null) {
-            XMLSecurityUtils.createKeyValueTokenStructure(this, outputProcessorChain, securityToken.getPublicKey());
+        } else {
+            // A KeyName needs no certificate: write it whatever the signing key is
+            if (getSecurityProperties().getSignatureKeyIdentifiers().contains(SecurityTokenConstants.KeyIdentifier_KeyName)) {
+                String keyName = getSecurityProperties().getSignatureKeyName();
+                XMLSecurityUtils.createKeyNameTokenStructure(this, outputProcessorChain, keyName);
+            }
+            if (securityToken.getPublicKey() != null) {
+                XMLSecurityUtils.createKeyValueTokenStructure(this, outputProcessorChain, securityToken.getPublicKey());
+            }
         }
     }
 
