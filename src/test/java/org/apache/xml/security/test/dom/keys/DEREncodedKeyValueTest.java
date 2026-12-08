@@ -18,6 +18,7 @@
  */
 package org.apache.xml.security.test.dom.keys;
 
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.*;
@@ -245,7 +246,13 @@ class DEREncodedKeyValueTest {
         DEREncodedKeyValue derEncodedKeyValue = new DEREncodedKeyValue(TestUtils.newDocument(), encodedKey);
         PublicKey publicKey = derEncodedKeyValue.getPublicKey();
         assertInstanceOf(XECPublicKey.class, publicKey);
-        assertArrayEquals(encodedKey, publicKey.getEncoded());
+        // Compare the u-coordinate (little-endian in the encoding), not the encoding: some JDKs
+        // re-encode an XDH key with NULL algorithm parameters
+        byte[] bigEndianU = new byte[u.length];
+        for (int i = 0; i < u.length; i++) {
+            bigEndianU[i] = u[u.length - 1 - i];
+        }
+        assertEquals(new BigInteger(1, bigEndianU), ((XECPublicKey) publicKey).getU());
     }
 
     @Test
