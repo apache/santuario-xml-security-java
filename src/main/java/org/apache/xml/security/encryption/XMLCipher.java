@@ -256,6 +256,19 @@ public class XMLCipher {
 
     private static final boolean HAVE_FUNCTIONAL_IDENTITY_TRANSFORMER = haveFunctionalIdentityTransformer();
 
+    /** The digest algorithms an EncryptedKey may name for RSA-OAEP */
+    private static final String[] OAEP_DIGEST_URIS = {
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA1,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA224,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA256,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA384,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA512,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA3_224,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA3_256,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA3_384,
+        MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA3_512,
+    };
+
     /** Cipher created during initialisation that is used for encryption */
     private Cipher contextCipher;
 
@@ -1231,6 +1244,30 @@ public class XMLCipher {
     }
 
     /**
+     * Returns the DigestMethod algorithm URI for the digest of the given OAEP parameters: the
+     * digest algorithm of this XMLCipher if it names the same digest, otherwise the URI JCEMapper
+     * maps to it, or null for SHA-1, the default that needs no DigestMethod.
+     */
+    private String getOAEPDigestURI(OAEPParameterSpec oaepSpec) throws XMLEncryptionException {
+        String jceDigest = oaepSpec.getDigestAlgorithm();
+        if (digestAlg != null && sameDigest(jceDigest, JCEMapper.translateURItoJCEID(digestAlg))) {
+            return digestAlg;
+        }
+        for (String digestURI : OAEP_DIGEST_URIS) {
+            if (sameDigest(jceDigest, JCEMapper.translateURItoJCEID(digestURI))) {
+                return MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA1.equals(digestURI) ? null : digestURI;
+            }
+        }
+        throw new XMLEncryptionException("empty", "No DigestMethod algorithm for the OAEP digest " + jceDigest);
+    }
+
+    /** Compares JCE digest names, which may be written with or without a hyphen (SHA-256, SHA256). */
+    private static boolean sameDigest(String jceDigest, String otherJceDigest) {
+        return otherJceDigest != null
+            && jceDigest.replace("-", "").equalsIgnoreCase(otherJceDigest.replace("-", ""));
+    }
+
+    /**
      * Build an <code>AlgorithmParameterSpec</code> instance used to initialize a <code>Cipher</code> instance
      * for block cipher encryption and decryption.
      *
@@ -1422,8 +1459,10 @@ public class XMLCipher {
 
         AlgorithmParameterSpec cipherSpec = null;
         Key wrapKey = this.key;
+        String oaepDigestURI = null;
         if (params instanceof OAEPParameterSpec) {
             cipherSpec = params;
+            oaepDigestURI = getOAEPDigestURI((OAEPParameterSpec) params);
         } else if (params instanceof KeyAgreementParameters) {
             KeyAgreementParameters keyAgreementParameter = (KeyAgreementParameters) params;
             validateAndUpdateKeyAgreementParameterKeys(keyAgreementParameter);
@@ -1466,6 +1505,8 @@ public class XMLCipher {
             ek.setEncryptionMethod(method);
             if (params instanceof OAEPParameterSpec) {
                 OAEPParameterSpec oaepSpec = (OAEPParameterSpec) params;
+                // Describe the digest the key was wrapped with, which need not be digestAlg
+                method.setDigestAlgorithm(oaepDigestURI);
                 String mgf1Uri = XMLCipherUtil.getMgf1URIForParameter((MGF1ParameterSpec) oaepSpec.getMGFParameters());
                 method.setMGFAlgorithm(mgf1Uri);
                 if (PSource.PSpecified.DEFAULT != oaepSpec.getPSource() && oaepSpec.getPSource() instanceof PSource.PSpecified) {
@@ -3320,10 +3361,12 @@ public class XMLCipher {
                     );
                 result.setAttributeNS(null, EncryptionConstants._ATT_ALGORITHM, algorithm);
                 if (keySize > 0) {
-                    result.appendChild(
+                    Element keySizeElement =
                         XMLUtils.createElementInEncryptionSpace(
                             contextDocument, EncryptionConstants._TAG_KEYSIZE
-                    ).appendChild(contextDocument.createTextNode(String.valueOf(keySize))));
+                        );
+                    keySizeElement.appendChild(contextDocument.createTextNode(String.valueOf(keySize)));
+                    result.appendChild(keySizeElement);
                 }
                 if (null != oaepParams) {
                     Element oaepElement =
