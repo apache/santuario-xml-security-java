@@ -1471,8 +1471,8 @@ public final class XMLCipher {
 
         AlgorithmParameterSpec cipherSpec = null;
         Key wrapKey = this.key;
-        String oaepDigestURI = null;
         byte[] kemEncapsulation = null;
+        String oaepDigestURI = null;
         if (params instanceof OAEPParameterSpec) {
             cipherSpec = params;
             oaepDigestURI = getOAEPDigestURI((OAEPParameterSpec) params);
@@ -1629,7 +1629,15 @@ public final class XMLCipher {
             throw new XMLEncryptionException("empty", "Cannot decrypt a key without knowing the algorithm");
         }
 
-        validateEncryptionMethodAlgorithm(encryptedKey.getEncryptionMethod().getAlgorithm());
+        // Generic Hybrid Cipher (KEM) key transport always uses the "generic-hybrid" URI as the
+        // top-level EncryptionMethod algorithm; the AES-KeyWrap algorithm this XMLCipher was
+        // initialised with is nested as DataEncapsulationMethod, so check that one instead
+        EncryptionMethod encryptionMethod = encryptedKey.getEncryptionMethod();
+        if (EncryptionConstants.ALGO_ID_KEYTRANSPORT_GENERIC_HYBRID.equals(encryptionMethod.getAlgorithm())) {
+            validateEncryptionMethodAlgorithm(encryptionMethod.getDataEncapsulationAlgorithm());
+        } else {
+            validateEncryptionMethodAlgorithm(encryptionMethod.getAlgorithm());
+        }
 
         // A KEK resolved from this EncryptedKey is for this operation only: it is not kept for later ones
         Key kek = key;
@@ -1837,9 +1845,14 @@ public final class XMLCipher {
             throw new XMLEncryptionException("Key Encapsulation Algorithm or Key Derivation Method is not specified");
         }
 
-        int keyLength = encMethod.getKeyEncapsulationKeyLength() > 0
-                ? encMethod.getKeyEncapsulationKeyLength() * 8
-                : KeyUtils.getAESKeyBitSizeForWrapAlgorithm(encMethod.getDataEncapsulationAlgorithm());
+        // The derived key is the AES key-wrap key, so its length comes from DataEncapsulationMethod
+        // (restricted to AES-KeyWrap), never from ghc:KeyLen of the untrusted message: KeyLen only has
+        // to agree with it
+        int keyLength = KeyUtils.getAESKeyBitSizeForWrapAlgorithm(encMethod.getDataEncapsulationAlgorithm());
+        int keyLen = encMethod.getKeyEncapsulationKeyLength();
+        if (keyLen > 0 && keyLen != keyLength / 8) {
+            throw new XMLEncryptionException("KeyDerivation.InvalidParameter", EncryptionConstants._TAG_KEYLEN);
+        }
         KeyDerivationParameters kdp = XMLCipherUtil.constructKeyDerivationParameter(keyDerivationMethod, keyLength);
 
         KeyEncapsulationParameters keyEncapsulationParameters = new KeyEncapsulationParameters(kemAlgorithm, kdp);
@@ -2238,11 +2251,7 @@ public final class XMLCipher {
     }
 
     private void validateEncryptionMethodAlgorithm(String encryptionMethodAlgorithm) throws XMLEncryptionException {
-        // Generic Hybrid Cipher (KEM) key transport always uses the "generic-hybrid" URI as the
-        // top-level EncryptionMethod algorithm, regardless of the AES-KeyWrap algorithm the
-        // XMLCipher instance was initialised with (which is nested as DataEncapsulationMethod).
-        if (algorithm != null && !algorithm.equals(encryptionMethodAlgorithm)
-                && !EncryptionConstants.ALGO_ID_KEYTRANSPORT_GENERIC_HYBRID.equals(encryptionMethodAlgorithm)) {
+        if (algorithm != null && !algorithm.equals(encryptionMethodAlgorithm)) {
             throw new XMLEncryptionException("empty",
                 "EncryptionMethod algorithm \"" + encryptionMethodAlgorithm
                 + "\" does not match the algorithm this XMLCipher was initialised with: \""
@@ -2826,23 +2835,24 @@ public final class XMLCipher {
                 result.setMGFAlgorithm(mgfAlgorithm);
             }
 
+            // the Generic Hybrid Cipher elements are looked up as direct children only
             Element genericHybridCipherMethodElement =
-                (Element) element.getElementsByTagNameNS(
+                XMLUtils.selectNode(element.getFirstChild(),
                     EncryptionConstants.EncryptionSpecGHCNS,
-                    EncryptionConstants._TAG_GENERICHYBRIDCIPHERMETHOD).item(0);
+                    EncryptionConstants._TAG_GENERICHYBRIDCIPHERMETHOD, 0);
             if (genericHybridCipherMethodElement != null) {
                 Element keyEncapsulationMethodElement =
-                    (Element) genericHybridCipherMethodElement.getElementsByTagNameNS(
+                    XMLUtils.selectNode(genericHybridCipherMethodElement.getFirstChild(),
                         EncryptionConstants.EncryptionSpecGHCNS,
-                        EncryptionConstants._TAG_KEYENCAPSULATIONMETHOD).item(0);
+                        EncryptionConstants._TAG_KEYENCAPSULATIONMETHOD, 0);
                 if (keyEncapsulationMethodElement != null) {
                     result.setKeyEncapsulationAlgorithm(
                         keyEncapsulationMethodElement.getAttributeNS(null, "Algorithm"));
 
                     Element keyDerivationMethodElement =
-                        (Element) keyEncapsulationMethodElement.getElementsByTagNameNS(
+                        XMLUtils.selectNode(keyEncapsulationMethodElement.getFirstChild(),
                             EncryptionConstants.EncryptionSpec11NS,
-                            EncryptionConstants._TAG_KEYDERIVATIONMETHOD).item(0);
+                            EncryptionConstants._TAG_KEYDERIVATIONMETHOD, 0);
                     if (keyDerivationMethodElement != null) {
                         try {
                             result.setKeyEncapsulationKeyDerivationMethod(
@@ -2853,9 +2863,9 @@ public final class XMLCipher {
                     }
 
                     Element keyLenElement =
-                        (Element) keyEncapsulationMethodElement.getElementsByTagNameNS(
+                        XMLUtils.selectNode(keyEncapsulationMethodElement.getFirstChild(),
                             EncryptionConstants.EncryptionSpecGHCNS,
-                            EncryptionConstants._TAG_KEYLEN).item(0);
+                            EncryptionConstants._TAG_KEYLEN, 0);
                     if (keyLenElement != null) {
                         result.setKeyEncapsulationKeyLength(
                             parseKeyEncapsulationKeyLength(keyLenElement));
@@ -2863,9 +2873,9 @@ public final class XMLCipher {
                 }
 
                 Element dataEncapsulationMethodElement =
-                    (Element) genericHybridCipherMethodElement.getElementsByTagNameNS(
+                    XMLUtils.selectNode(genericHybridCipherMethodElement.getFirstChild(),
                         EncryptionConstants.EncryptionSpecGHCNS,
-                        EncryptionConstants._TAG_DATAENCAPSULATIONMETHOD).item(0);
+                        EncryptionConstants._TAG_DATAENCAPSULATIONMETHOD, 0);
                 if (dataEncapsulationMethodElement != null) {
                     result.setDataEncapsulationAlgorithm(
                         dataEncapsulationMethodElement.getAttributeNS(null, "Algorithm"));
@@ -2890,12 +2900,18 @@ public final class XMLCipher {
             if (text == null || text.trim().isEmpty()) {
                 throw new XMLEncryptionException("KeyDerivation.InvalidParameter", EncryptionConstants._TAG_KEYLEN);
             }
+            int keyLen;
             try {
-                return Integer.parseInt(text.trim());
+                keyLen = Integer.parseInt(text.trim());
             } catch (NumberFormatException e) {
                 throw new XMLEncryptionException(e, "KeyDerivation.InvalidParameter",
                     new Object[]{EncryptionConstants._TAG_KEYLEN});
             }
+            // non-positive means "not set" (see EncryptionMethod#getKeyEncapsulationKeyLength)
+            if (keyLen <= 0) {
+                throw new XMLEncryptionException("KeyDerivation.InvalidParameter", EncryptionConstants._TAG_KEYLEN);
+            }
+            return keyLen;
         }
 
         /**

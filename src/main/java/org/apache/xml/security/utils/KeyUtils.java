@@ -451,7 +451,8 @@ public class KeyUtils {
             Class<?> decapsulatorClass = Class.forName(KEM_DECAPSULATOR_CLASS);
             int encapsulationSize = (int) invoke(decapsulator, decapsulatorClass, "encapsulationSize", new Class<?>[0]);
             if (combinedCiphertext.length < encapsulationSize) {
-                throw new XMLEncryptionException("KeyDerivation.MissingParameters");
+                throw new XMLEncryptionException("KeyEncapsulation.CiphertextTooShort",
+                        new Object[] {combinedCiphertext.length, encapsulationSize, kemAlgorithmURI});
             }
             byte[] c0 = Arrays.copyOfRange(combinedCiphertext, 0, encapsulationSize);
             byte[] c1 = Arrays.copyOfRange(combinedCiphertext, encapsulationSize, combinedCiphertext.length);
@@ -475,7 +476,7 @@ public class KeyUtils {
      * @param kemAlgorithmURI the KEM algorithm URI to validate
      * @throws XMLEncryptionException if the URI is not one of the supported ML-KEM algorithms
      */
-    private static void validateKemAlgorithm(String kemAlgorithmURI) throws XMLEncryptionException {
+    public static void validateKemAlgorithm(String kemAlgorithmURI) throws XMLEncryptionException {
         if (!SUPPORTED_KEM_ALGORITHMS.contains(kemAlgorithmURI)) {
             throw new XMLEncryptionException("algorithms.NoSuchAlgorithm",
                     new Object[] { kemAlgorithmURI, "not a registered ML-KEM Key Encapsulation Method algorithm" });

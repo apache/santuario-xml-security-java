@@ -54,6 +54,9 @@ import org.apache.xml.security.stax.ext.SecurePart;
 import org.apache.xml.security.stax.ext.XMLSec;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
+import org.apache.xml.security.stax.securityEvent.AlgorithmSuiteSecurityEvent;
+import org.apache.xml.security.stax.securityEvent.SecurityEvent;
+import org.apache.xml.security.stax.securityEvent.SecurityEventListener;
 import org.apache.xml.security.test.stax.utils.StAX2DOM;
 import org.apache.xml.security.test.stax.utils.XMLSecEventAllocator;
 import org.apache.xml.security.test.stax.utils.XmlReaderToWriter;
@@ -70,6 +73,7 @@ import org.w3c.dom.NodeList;
 import org.w3c.dom.Text;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -370,9 +374,8 @@ class StaxMLKEMEncryptionTest {
      * Truncated-encapsulation rejection driven through the StAX inbound path, the streaming
      * counterpart of {@link #testMLKEMStaxTruncatedEncapsulationRejected} (which uses the DOM
      * helper). A {@code CipherValue} shorter than any ML-KEM variant's {@code encapsulationSize()}
-     * fails the length check in {@code KeyUtils#kemDecapsulate}; the inbound handler catches that
-     * and substitutes a random CEK, so here too rejection surfaces at the GCM tag check as an
-     * {@link XMLStreamException}. The message must be rejected, not decrypted.
+     * fails the length check in {@code KeyUtils#kemDecapsulate}, and that error must reach the
+     * caller: only a failing unwrap is answered with a faked CEK.
      */
     @ParameterizedTest
     @CsvSource({
@@ -400,7 +403,77 @@ class StaxMLKEMEncryptionTest {
         }
         cipherValueElem.appendChild(document.createTextNode(Base64.getEncoder().encodeToString(truncated)));
 
-        assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
+        XMLStreamException e =
+            assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
+        assertTrue(causeMessages(e).contains("is shorter than the"), causeMessages(e));
+    }
+
+    /**
+     * An unsupported Key Encapsulation Method must be rejected with an error (not answered with a
+     * faked CEK), and before the key is fetched, so no AlgorithmSuiteSecurityEvent reports it.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768 + ",ML-KEM-768"
+    })
+    void testMLKEMStaxInboundUnsupportedKemRejected(String keyEncapsulationUri, String jcaAlgorithm)
+            throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get(jcaAlgorithm);
+        Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
+        String unsupportedKem = "http://www.w3.org/2001/04/xmlenc#rsa-1_5";
+        Element kemElem = (Element) document.getElementsByTagNameNS(
+            EncryptionConstants.EncryptionSpecGHCNS, "KeyEncapsulationMethod").item(0);
+        kemElem.setAttributeNS(null, "Algorithm", unsupportedKem);
+
+        List<SecurityEvent> events = new ArrayList<>();
+        XMLStreamException e = assertThrows(XMLStreamException.class,
+            () -> decryptUsingStax(document, kp.getPrivate(), events::add));
+        assertTrue(causeMessages(e).contains("not a registered ML-KEM"), causeMessages(e));
+        for (SecurityEvent event : events) {
+            if (event instanceof AlgorithmSuiteSecurityEvent) {
+                assertNotEquals(unsupportedKem, ((AlgorithmSuiteSecurityEvent) event).getAlgorithmURI());
+            }
+        }
+    }
+
+    /**
+     * The AlgorithmSuiteSecurityEvent of the ML-KEM key reports the parameter set (512, 768 or 1024)
+     * as the key length, not the size of the encoded key.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_512  + ",ML-KEM-512,512",
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768  + ",ML-KEM-768,768",
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024 + ",ML-KEM-1024,1024"
+    })
+    void testMLKEMStaxInboundKeyLengthEvent(String keyEncapsulationUri, String jcaAlgorithm, int keyLength)
+            throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get(jcaAlgorithm);
+        Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
+
+        List<SecurityEvent> events = new ArrayList<>();
+        decryptUsingStax(document, kp.getPrivate(), events::add);
+        int kemEvents = 0;
+        for (SecurityEvent event : events) {
+            if (event instanceof AlgorithmSuiteSecurityEvent
+                && keyEncapsulationUri.equals(((AlgorithmSuiteSecurityEvent) event).getAlgorithmURI())) {
+                assertEquals(keyLength, ((AlgorithmSuiteSecurityEvent) event).getKeyLength());
+                kemEvents++;
+            }
+        }
+        assertEquals(1, kemEvents);
+    }
+
+    private static String causeMessages(Throwable t) {
+        StringBuilder sb = new StringBuilder();
+        for (Throwable c = t; c != null; c = c.getCause()) {
+            sb.append(c.getMessage()).append(" | ");
+        }
+        return sb.toString();
     }
 
     /**
@@ -409,6 +482,11 @@ class StaxMLKEMEncryptionTest {
      * need to exercise the inbound {@code XMLEncryptedKeyInputHandler} rather than the DOM cipher.
      */
     private Document decryptUsingStax(Document document, PrivateKey key) throws Exception {
+        return decryptUsingStax(document, key, null);
+    }
+
+    private Document decryptUsingStax(Document document, PrivateKey key, SecurityEventListener listener)
+            throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         javax.xml.transform.TransformerFactory.newInstance().newTransformer().transform(
             new javax.xml.transform.dom.DOMSource(document),
@@ -419,7 +497,7 @@ class StaxMLKEMEncryptionTest {
         InboundXMLSec inboundXMLSec = XMLSec.getInboundWSSec(decryptProperties);
         XMLStreamReader xmlStreamReader =
             xmlInputFactory.createXMLStreamReader(new ByteArrayInputStream(bos.toByteArray()));
-        XMLStreamReader securityStreamReader = inboundXMLSec.processInMessage(xmlStreamReader, null, null);
+        XMLStreamReader securityStreamReader = inboundXMLSec.processInMessage(xmlStreamReader, null, listener);
         return StAX2DOM.readDoc(securityStreamReader);
     }
 

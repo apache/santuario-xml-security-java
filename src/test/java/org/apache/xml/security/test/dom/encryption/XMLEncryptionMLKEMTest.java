@@ -304,7 +304,7 @@ class XMLEncryptionMLKEMTest {
         unwrapCipher.init(XMLCipher.UNWRAP_MODE, privKey);
 
         // KeyUtils.kemDecapsulate() explicitly checks the ciphertext length against
-        // encapsulationSize() and throws XMLEncryptionException("KeyDerivation.MissingParameters")
+        // encapsulationSize() and throws XMLEncryptionException("KeyEncapsulation.CiphertextTooShort")
         // rather than reading past the end of the array.
         assertThrows(XMLEncryptionException.class,
                 () -> unwrapCipher.decryptKey(ek, encData.getEncryptionMethod().getAlgorithm()));
@@ -406,6 +406,82 @@ class XMLEncryptionMLKEMTest {
         }
 
         assertThrows(XMLEncryptionException.class, () -> decryptDocument(encDoc, kp.getPrivate()));
+    }
+
+    /**
+     * {@code ghc:KeyLen} comes from the message, so it must not choose the size of the derived key:
+     * that comes from DataEncapsulationMethod (AES-256 KeyWrap here, 32 bytes), and a KeyLen that does
+     * not match it, including one far too large to allocate, is rejected before any key derivation.
+     */
+    @ParameterizedTest
+    @CsvSource({"200000000", "268435456", "16", "0", "-1"})
+    void testMLKEMKeyLenMustMatchDataEncapsulation(String keyLen) throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+        Element keyLenElem = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecGHCNS, "KeyLen").item(0);
+        assertNotNull(keyLenElem, "expected a <KeyLen> element to mutate");
+        replaceTextContent(encDoc, keyLenElem, keyLen);
+
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> decryptDocument(encDoc, kp.getPrivate()));
+        assertTrue(e.getMessage().contains("KeyLen"), e.getMessage());
+    }
+
+    /**
+     * For a Generic Hybrid Cipher EncryptedKey, an XMLCipher initialised with an algorithm checks it
+     * against the nested DataEncapsulationMethod (the top-level algorithm is always generic-hybrid).
+     */
+    @Test
+    void testMLKEMDecryptKeyChecksDataEncapsulationAlgorithm() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+        Element encDataElem = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedData").item(0);
+        XMLCipher decryptCipher = XMLCipher.getInstance();
+        decryptCipher.init(XMLCipher.DECRYPT_MODE, null);
+        EncryptedData encData = decryptCipher.loadEncryptedData(encDoc, encDataElem);
+        EncryptedKey ek = encData.getKeyInfo().itemEncryptedKey(0);
+        String dataAlgorithm = encData.getEncryptionMethod().getAlgorithm();
+
+        XMLCipher wrongCipher = XMLCipher.getInstance(EncryptionConstants.ALGO_ID_KEYWRAP_AES128);
+        wrongCipher.init(XMLCipher.UNWRAP_MODE, kp.getPrivate());
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> wrongCipher.decryptKey(ek, dataAlgorithm));
+        assertTrue(e.getMessage().contains("does not match"), e.getMessage());
+
+        XMLCipher rightCipher = XMLCipher.getInstance(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);
+        rightCipher.init(XMLCipher.UNWRAP_MODE, kp.getPrivate());
+        assertNotNull(rightCipher.decryptKey(ek, dataAlgorithm));
+    }
+
+    /**
+     * The generic-hybrid URI is only a key transport algorithm: an EncryptedData that claims it is
+     * not exempt from the check against the algorithm the XMLCipher was initialised with.
+     */
+    @Test
+    void testGenericHybridEncryptedDataAlgorithmRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+        Element encDataElem = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedData").item(0);
+        Element encMethodElem = (Element) encDataElem.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptionMethod").item(0);
+        encMethodElem.setAttributeNS(null, "Algorithm", EncryptionConstants.ALGO_ID_KEYTRANSPORT_GENERIC_HYBRID);
+
+        KeyGenerator kg = KeyGenerator.getInstance("AES");
+        kg.init(256);
+        XMLCipher decryptCipher = XMLCipher.getInstance(XMLCipher.AES_256_GCM);
+        decryptCipher.init(XMLCipher.DECRYPT_MODE, kg.generateKey());
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> decryptCipher.doFinal(encDoc, encDataElem));
+        assertTrue(e.getMessage().contains("does not match"), e.getMessage());
     }
 
     /** Encrypts with an HKDF that carries explicit Salt and Info elements, so they exist to mutate. */

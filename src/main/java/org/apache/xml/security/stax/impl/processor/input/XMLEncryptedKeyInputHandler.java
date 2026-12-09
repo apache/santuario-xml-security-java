@@ -22,6 +22,7 @@ import jakarta.xml.bind.JAXBElement;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.security.GeneralSecurityException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.Key;
@@ -316,10 +317,12 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                                 throw new XMLSecurityException("stax.unsupportedKeyTransp");
                             }
 
-                            Element keyEncapsulationMethodElement = (Element) genericHybridCipherMethodElement
-                                    .getElementsByTagNameNS(XMLSecurityConstants.NS_GHC, "KeyEncapsulationMethod").item(0);
-                            Element dataEncapsulationMethodElement = (Element) genericHybridCipherMethodElement
-                                    .getElementsByTagNameNS(XMLSecurityConstants.NS_GHC, "DataEncapsulationMethod").item(0);
+                            Element keyEncapsulationMethodElement = XMLUtils.selectNode(
+                                    genericHybridCipherMethodElement.getFirstChild(), XMLSecurityConstants.NS_GHC,
+                                    "KeyEncapsulationMethod", 0);
+                            Element dataEncapsulationMethodElement = XMLUtils.selectNode(
+                                    genericHybridCipherMethodElement.getFirstChild(), XMLSecurityConstants.NS_GHC,
+                                    "DataEncapsulationMethod", 0);
                             if (keyEncapsulationMethodElement == null || dataEncapsulationMethodElement == null) {
                                 throw new XMLSecurityException("stax.unsupportedKeyTransp");
                             }
@@ -327,8 +330,9 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                             String kemAlgorithm = keyEncapsulationMethodElement.getAttributeNS(null, "Algorithm");
                             String dataEncapsulationAlgorithm = dataEncapsulationMethodElement.getAttributeNS(null, "Algorithm");
 
-                            Element keyDerivationMethodElement = (Element) keyEncapsulationMethodElement
-                                    .getElementsByTagNameNS(XMLSecurityConstants.NS_XMLENC11, "KeyDerivationMethod").item(0);
+                            Element keyDerivationMethodElement = XMLUtils.selectNode(
+                                    keyEncapsulationMethodElement.getFirstChild(), XMLSecurityConstants.NS_XMLENC11,
+                                    "KeyDerivationMethod", 0);
                             if (keyDerivationMethodElement == null) {
                                 throw new XMLSecurityException("stax.unsupportedKeyTransp");
                             }
@@ -337,6 +341,8 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                             KeyDerivationMethodImpl keyDerivationMethod = new KeyDerivationMethodImpl(keyDerivationMethodElement, null);
                             KeyDerivationParameters kdp = XMLCipherUtil.constructKeyDerivationParameter(keyDerivationMethod, wrapKeyBitLength);
 
+                            // reject an unsupported KEM before getSecretKey() reports it in an AlgorithmSuiteSecurityEvent
+                            KeyUtils.validateKemAlgorithm(kemAlgorithm);
                             Key wrapKeyToken = wrappingSecurityToken.getSecretKey(kemAlgorithm, algorithmUsage, correlationID);
                             if (!(wrapKeyToken instanceof PrivateKey)) {
                                 throw new XMLSecurityException("stax.unsupportedKeyTransp");
@@ -354,17 +360,18 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                             String sha1Identifier = XMLUtils.encodeToString(sha1Bytes);
                             super.setSha1Identifier(sha1Identifier);
 
+                            // a missing KEM API or a CipherValue shorter than the encapsulation is an error;
+                            // ML-KEM decapsulation itself does not fail for a wrong ciphertext or key, so only
+                            // the unwrap below can and gets the faked key
+                            KeyUtils.KemDecapsulation kemResult = KeyUtils.kemDecapsulate(
+                                    (PrivateKey) wrapKeyToken, kemAlgorithm, encryptedBytes, kdp);
                             try {
-                                KeyUtils.KemDecapsulation kemResult = KeyUtils.kemDecapsulate(
-                                        (PrivateKey) wrapKeyToken, kemAlgorithm, encryptedBytes, kdp);
                                 String jceWrapId = JCEMapper.translateURItoJCEID(dataEncapsulationAlgorithm);
                                 Cipher cipher = Cipher.getInstance(jceWrapId);
                                 cipher.init(Cipher.UNWRAP_MODE, kemResult.getWrapKey());
                                 Key key = cipher.unwrap(kemResult.getWrappedKey(), "AES", Cipher.SECRET_KEY);
                                 return key.getEncoded();
-                            } catch (IllegalStateException e) {
-                                throw new XMLSecurityException(e);
-                            } catch (Exception e) {
+                            } catch (GeneralSecurityException e) {
                                 LOG.log(Level.WARNING, "Unwrapping of the encrypted key failed with error: "
                                     + e.getMessage() + ". Generating a faked one to mitigate timing attacks.");
 

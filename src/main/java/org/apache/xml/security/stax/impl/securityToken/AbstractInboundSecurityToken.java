@@ -24,9 +24,11 @@ import java.security.PublicKey;
 import java.security.interfaces.DSAKey;
 import java.security.interfaces.ECKey;
 import java.security.interfaces.RSAKey;
+import java.security.spec.NamedParameterSpec;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import javax.crypto.SecretKey;
 import javax.xml.namespace.QName;
@@ -132,6 +134,41 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
     }
 
     /**
+     * The key length of an ML-KEM (FIPS 203) key, as the number of its parameter set: 512, 768 or 1024
+     * for ML-KEM-512, ML-KEM-768 and ML-KEM-1024. The parameter set is the key's algorithm name
+     * (e.g. BouncyCastle) or, when the algorithm is just "ML-KEM" (the JDK), its NamedParameterSpec.
+     *
+     * @return the parameter set number, or -1 if the key is not an ML-KEM key
+     */
+    private static int mlKemKeyLength(Key key) {
+        String name = key.getAlgorithm();
+        if ("ML-KEM".equalsIgnoreCase(name)) {
+            try {
+                // AsymmetricKey#getParams(), Java 22+
+                Object params = Class.forName("java.security.AsymmetricKey").getMethod("getParams").invoke(key);
+                if (params instanceof NamedParameterSpec) {
+                    name = ((NamedParameterSpec) params).getName();
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return -1;
+            }
+        }
+        if (name == null) {
+            return -1;
+        }
+        switch (name.toUpperCase(Locale.ROOT)) {
+            case "ML-KEM-512":
+                return 512;
+            case "ML-KEM-768":
+                return 768;
+            case "ML-KEM-1024":
+                return 1024;
+            default:
+                return -1;
+        }
+    }
+
+    /**
      * {@inheritDoc}
      *
      * The key is that of {@link #getKey}, prepared by {@link #prepareContentEncryptionKey}, and the
@@ -190,10 +227,9 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
             algorithmSuiteSecurityEvent.setKeyLength(((ECKey) key).getParams().getOrder().bitLength());
         } else if (key instanceof SecretKey) {
             algorithmSuiteSecurityEvent.setKeyLength(key.getEncoded().length * 8);
-        } else if (key instanceof PrivateKey) {
-            // PQC or other asymmetric key types (e.g. ML-KEM): key length not classically defined
-            byte[] encoded = key.getEncoded();
-            algorithmSuiteSecurityEvent.setKeyLength(encoded != null ? encoded.length * 8 : 0);
+        } else if (key instanceof PrivateKey && mlKemKeyLength(key) > 0) {
+            // ML-KEM (FIPS 203) has no classical key size: report its parameter set
+            algorithmSuiteSecurityEvent.setKeyLength(mlKemKeyLength(key));
         } else {
             throw new XMLSecurityException("java.security.UnknownKeyType",
                                            new Object[] {key.getClass().getName()});
@@ -227,9 +263,8 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
                 } else if (publicKey instanceof ECKey) {
                     algorithmSuiteSecurityEvent.setKeyLength(((ECKey) publicKey).getParams().getOrder().bitLength());
                 } else {
-                    // PQC or other asymmetric public key types (e.g. ML-DSA, ML-KEM): key length not classically defined
-                    byte[] encoded = publicKey.getEncoded();
-                    algorithmSuiteSecurityEvent.setKeyLength(encoded != null ? encoded.length * 8 : 0);
+                    throw new XMLSecurityException("java.security.UnknownKeyType",
+                                                   new Object[] {publicKey.getClass().getName()});
                 }
                 inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
             }
