@@ -252,4 +252,44 @@ public class SignatureAlgorithmTest {
 
         MatcherAssert.assertThat(exception.getMessage(), org.hamcrest.Matchers.containsString(algorithmURI));
     }
+
+    /**
+     * An explicitly requested Provider must be honoured: if the registered SPI
+     * implementation has no (Provider) constructor the operation must fail,
+     * rather than silently fall back to the JVM default provider.
+     */
+    @Test
+    void testExplicitProviderNotHonouredFailsClosed() throws Exception {
+        String uri = "urn:test:signature-algorithm:no-provider-ctor";
+        SignatureAlgorithm.register(uri, NoProviderCtorSpi.class);
+
+        Document doc = TestUtils.newDocument();
+        Provider provider = java.security.Security.getProviders()[0];
+
+        assertThrows(XMLSignatureException.class, () ->
+            new SignatureAlgorithm(doc, uri, provider),
+            "Requesting a Provider for an SPI without a (Provider) constructor must fail, not downgrade");
+    }
+
+    /**
+     * Minimal SignatureAlgorithmSpi with only a no-arg constructor (no Provider
+     * constructor). None of the engine methods are reached: construction fails
+     * before use once an explicit Provider is requested.
+     */
+    public static class NoProviderCtorSpi extends org.apache.xml.security.algorithms.SignatureAlgorithmSpi {
+        @Override protected String engineGetURI() { return "urn:test:signature-algorithm:no-provider-ctor"; }
+        @Override protected String engineGetJCEAlgorithmString() { return "NONE"; }
+        @Override protected String engineGetJCEProviderName() { return null; }
+        @Override protected void engineUpdate(byte[] input) { }
+        @Override protected void engineUpdate(byte input) { }
+        @Override protected void engineUpdate(byte[] buf, int offset, int len) { }
+        @Override protected void engineInitSign(java.security.Key signingKey) { }
+        @Override protected void engineInitSign(java.security.Key signingKey, java.security.SecureRandom secureRandom) { }
+        @Override protected void engineInitSign(java.security.Key signingKey, java.security.spec.AlgorithmParameterSpec algorithmParameterSpec) { }
+        @Override protected byte[] engineSign() { return new byte[0]; }
+        @Override protected void engineInitVerify(java.security.Key verificationKey) { }
+        @Override protected boolean engineVerify(byte[] signature) { return false; }
+        @Override protected void engineSetParameter(java.security.spec.AlgorithmParameterSpec params) { }
+        @Override protected void engineSetHMACOutputLength(int hmacOutputLength) { }
+    }
 }
