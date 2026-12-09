@@ -20,6 +20,8 @@ package org.apache.xml.security.transforms.implementations;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 import org.apache.xml.security.c14n.CanonicalizationException;
 import org.apache.xml.security.signature.XMLSignatureByteInput;
@@ -130,14 +132,25 @@ public class TransformBase64Decode extends TransformSpi {
     }
 
     private void traverseElement(Element node, StringBuilder sb) {
-        Node sibling = node.getFirstChild();
-        while (sibling != null) {
-            if (Node.ELEMENT_NODE == sibling.getNodeType()) {
-                traverseElement((Element)sibling, sb);
-            } else if (Node.TEXT_NODE == sibling.getNodeType()) {
-                sb.append(((Text)sibling).getData());
+        // Iterative pre-order traversal with an explicit stack. The former
+        // recursive version descended once per nested element, so deeply
+        // nested attacker XML could raise StackOverflowError. Text data is
+        // still appended in document order across the whole subtree.
+        Deque<Node> stack = new ArrayDeque<>();
+        pushChildrenReversed(node, stack);
+        while (!stack.isEmpty()) {
+            Node n = stack.pop();
+            if (Node.ELEMENT_NODE == n.getNodeType()) {
+                pushChildrenReversed(n, stack);
+            } else if (Node.TEXT_NODE == n.getNodeType()) {
+                sb.append(((Text)n).getData());
             }
-            sibling = sibling.getNextSibling();
+        }
+    }
+
+    private static void pushChildrenReversed(Node parent, Deque<Node> stack) {
+        for (Node c = parent.getLastChild(); c != null; c = c.getPreviousSibling()) {
+            stack.push(c);
         }
     }
 }

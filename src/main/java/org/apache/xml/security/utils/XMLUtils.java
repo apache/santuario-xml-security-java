@@ -30,8 +30,10 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.security.AccessController;
 import java.security.PrivilegedAction;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -184,44 +186,64 @@ public final class XMLUtils {
 
     private static void getSetRec(final Node rootNode, final Set<Node> result,
                                 final Node exclude, final boolean comments) {
-        if (rootNode == exclude) {
-            return;
+        // Iterative pre-order traversal with an explicit stack. An earlier
+        // recursive version descended once per element, so attacker-supplied
+        // XML nested thousands of levels deep could exhaust the Java stack
+        // (StackOverflowError) before any digest was checked. The traversal
+        // order, attribute ordering and run-of-text coalescing below match the
+        // previous recursive behaviour exactly.
+        Deque<Node> stack = new ArrayDeque<>();
+        stack.push(rootNode);
+        while (!stack.isEmpty()) {
+            Node node = stack.pop();
+            if (node == exclude) {
+                continue;
+            }
+            switch (node.getNodeType()) { //NOPMD
+            case Node.ELEMENT_NODE:
+                result.add(node);
+                Element el = (Element)node;
+                if (el.hasAttributes()) {
+                    NamedNodeMap nl = el.getAttributes();
+                    int length = nl.getLength();
+                    for (int i = 0; i < length; i++) {
+                        result.add(nl.item(i));
+                    }
+                }
+                pushChildren(node, stack);
+                break;
+            case Node.DOCUMENT_NODE:
+                pushChildren(node, stack);
+                break;
+            case Node.COMMENT_NODE:
+                if (comments) {
+                    result.add(node);
+                }
+                break;
+            case Node.DOCUMENT_TYPE_NODE:
+                break;
+            default:
+                result.add(node);
+            }
         }
-        switch (rootNode.getNodeType()) { //NOPMD
-        case Node.ELEMENT_NODE:
-            result.add(rootNode);
-            Element el = (Element)rootNode;
-            if (el.hasAttributes()) {
-                NamedNodeMap nl = el.getAttributes();
-                int length = nl.getLength();
-                for (int i = 0; i < length; i++) {
-                    result.add(nl.item(i));
+    }
+
+    /**
+     * Pushes the children to visit onto the stack in reverse document order so
+     * they are popped left-to-right, without allocating a temporary list. A run
+     * of adjacent text nodes contributes only its first node to the result set,
+     * exactly as the former recursive code did: iterating backwards, a text node
+     * is pushed only when it starts its run (its previous sibling is not text).
+     */
+    private static void pushChildren(final Node parent, final Deque<Node> stack) {
+        for (Node r = parent.getLastChild(); r != null; r = r.getPreviousSibling()) {
+            if (r.getNodeType() == Node.TEXT_NODE) {
+                Node prev = r.getPreviousSibling();
+                if (prev != null && prev.getNodeType() == Node.TEXT_NODE) {
+                    continue;
                 }
             }
-            //no return keep working
-        case Node.DOCUMENT_NODE:
-            for (Node r = rootNode.getFirstChild(); r != null; r = r.getNextSibling()) {
-                if (r.getNodeType() == Node.TEXT_NODE) {
-                    result.add(r);
-                    while (r != null && r.getNodeType() == Node.TEXT_NODE) {
-                        r = r.getNextSibling();
-                    }
-                    if (r == null) {
-                        return;
-                    }
-                }
-                getSetRec(r, result, exclude, comments);
-            }
-            break;
-        case Node.COMMENT_NODE:
-            if (comments) {
-                result.add(rootNode);
-            }
-            break;
-        case Node.DOCUMENT_TYPE_NODE:
-            break;
-        default:
-            result.add(rootNode);
+            stack.push(r);
         }
     }
 
