@@ -185,7 +185,14 @@ public class SignatureAlgorithm extends Algorithm {
                     return constructor.newInstance(provider);
 
                 } catch (NoSuchMethodException e) {
-                    LOG.log(Level.WARNING, "Class \"{0}\" does not have a constructor with Provider", implementingClass);
+                    // An explicitly requested Provider must be honoured. Falling back to the
+                    // no-arg constructor here would silently run the operation on the JVM
+                    // default provider instead of the caller's pinned one (e.g. an HSM or
+                    // FIPS module), so fail closed rather than downgrade.
+                    Object[] exArgs = { algorithmURI,
+                        "implementation class \"" + implementingClass.getName()
+                        + "\" has no constructor accepting the requested Provider" };
+                    throw new XMLSignatureException("algorithms.NoSuchAlgorithm", exArgs);
                 }
             }
 
