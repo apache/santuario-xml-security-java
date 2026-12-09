@@ -55,6 +55,15 @@ public class Manifest extends SignatureElementProxy {
      */
     public static final int MAXIMUM_REFERENCE_COUNT = 30;
 
+    /**
+     * The maximum depth of nested Manifests that will be followed during
+     * validation, if secure validation is enabled. Bounds the recursion in
+     * {@link #verifyReferences(boolean)} so an attacker-supplied chain of
+     * Manifests cannot exhaust the stack. Aligned with the per-Manifest
+     * reference cap {@link #MAXIMUM_REFERENCE_COUNT}.
+     */
+    public static final int MAXIMUM_MANIFEST_DEPTH = 30;
+
     private static final org.slf4j.Logger LOG =
         org.slf4j.LoggerFactory.getLogger(Manifest.class);
 
@@ -305,6 +314,20 @@ public class Manifest extends SignatureElementProxy {
      */
     public boolean verifyReferences(boolean followManifests)
         throws MissingResourceFailureException, XMLSecurityException {
+        return verifyReferences(followManifests, 0);
+    }
+
+    private boolean verifyReferences(boolean followManifests, int depth)
+        throws MissingResourceFailureException, XMLSecurityException {
+        // Bound the depth of the nested-Manifest chain under secure validation:
+        // following References is attacker-reachable (the chain and its digests
+        // come from the untrusted document), and an unbounded chain recurses
+        // until the stack is exhausted (StackOverflowError).
+        if (secureValidation && depth > MAXIMUM_MANIFEST_DEPTH) {
+            Object[] exArgs = { depth, MAXIMUM_MANIFEST_DEPTH };
+
+            throw new XMLSecurityException("signature.tooManyManifests", exArgs);
+        }
         if (referencesEl == null) {
             this.referencesEl =
                 XMLUtils.selectDsNodes(
@@ -386,7 +409,7 @@ public class Manifest extends SignatureElementProxy {
                         referencedManifest.resolverProperties = this.resolverProperties;
 
                         boolean referencedManifestValid =
-                            referencedManifest.verifyReferences(followManifests);
+                            referencedManifest.verifyReferences(followManifests, depth + 1);
 
                         if (!referencedManifestValid) {
                             verify = false;

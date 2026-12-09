@@ -18,8 +18,9 @@
  */
 package org.apache.xml.security.test.dom.signature;
 
-
 import java.io.InputStream;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -33,13 +34,16 @@ import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 
 import org.apache.xml.security.Init;
+import org.apache.xml.security.algorithms.MessageDigestAlgorithm;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.signature.Manifest;
+import org.apache.xml.security.signature.ObjectContainer;
 import org.apache.xml.security.signature.Reference;
 import org.apache.xml.security.signature.SignedInfo;
 import org.apache.xml.security.signature.VerifiedReference;
 import org.apache.xml.security.signature.XMLSignature;
+import org.apache.xml.security.signature.XMLSignatureException;
 import org.apache.xml.security.signature.XMLSignatureInput;
 import org.apache.xml.security.signature.reference.ReferenceData;
 import org.apache.xml.security.signature.reference.ReferenceNodeSetData;
@@ -61,6 +65,7 @@ import org.w3c.dom.Element;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -185,6 +190,63 @@ public class SignatureReferenceTest {
         assertEquals(1, verifiedReferences.get(0).getManifestReferences().size());
         assertEquals("../samples/sampleXMLData.xml", verifiedReferences.get(0).getManifestReferences().get(0).getUri());
         assertFalse(verifiedReferences.get(0).getManifestReferences().get(0).isValid());
+    }
+
+    /**
+     * A chain of nested ds:Manifests, each referencing the next, must be bounded
+     * under secure validation rather than recursing until StackOverflowError.
+     */
+    @Test
+    void testNestedManifestDepthIsBounded() throws Exception {
+        int limit = Manifest.MAXIMUM_MANIFEST_DEPTH;
+        int chain = limit + 5;
+
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+        kpg.initialize(2048);
+        KeyPair kp = kpg.generateKeyPair();
+
+        Document doc = TestUtils.newDocument();
+        Element root = doc.createElementNS("http://example.org/", "Root");
+        doc.appendChild(root);
+
+        XMLSignature sig = new XMLSignature(doc, "", XMLSignature.ALGO_ID_SIGNATURE_RSA_SHA256);
+        root.appendChild(sig.getElement());
+
+        Element data = doc.createElementNS("http://example.org/", "Data");
+        data.setAttributeNS(null, "Id", "leaf");
+        data.setIdAttributeNS(null, "Id", true);
+        data.setTextContent("payload");
+        root.appendChild(data);
+
+        // Build the chain bottom-up; each nested reference is Type=#Manifest so it
+        // is followed, except the deepest, which points at the leaf payload.
+        String targetId = "leaf";
+        String topId = null;
+        for (int i = chain - 1; i >= 0; i--) {
+            Manifest man = new Manifest(doc);
+            String manId = "man" + i;
+            man.setId(manId);
+            String refType = "leaf".equals(targetId) ? null : Reference.MANIFEST_URI;
+            man.addDocument("", "#" + targetId, null,
+                MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA256, null, refType);
+            ObjectContainer obj = new ObjectContainer(doc);
+            obj.appendChild(man.getElement());
+            sig.appendObject(obj);
+            man.generateDigestValues();
+            man.getElement().setIdAttributeNS(null, "Id", true);
+            targetId = manId;
+            topId = manId;
+        }
+
+        sig.addDocument("#" + topId, null, MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA256,
+            null, Reference.MANIFEST_URI);
+        sig.sign(kp.getPrivate());
+
+        XMLSignature toVerify = new XMLSignature(sig.getElement(), "", true); // secureValidation
+        toVerify.setFollowNestedManifests(true);
+        assertThrows(XMLSignatureException.class,
+            () -> toVerify.checkSignatureValue(kp.getPublic()),
+            "A nested-Manifest chain deeper than the limit must be rejected, not recurse unbounded");
     }
 
 
