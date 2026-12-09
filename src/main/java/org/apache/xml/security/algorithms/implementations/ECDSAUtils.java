@@ -111,7 +111,21 @@ public final class ECDSAUtils {
      */
     public static byte[] convertXMLDSIGtoASN1(byte[] xmldsigBytes) throws IOException {
 
+        // The XML Signature ECDSA value is the raw r||s concatenation, r and s
+        // of equal length, so the length must be even and non-zero.
+        if (xmldsigBytes == null || xmldsigBytes.length == 0 || xmldsigBytes.length % 2 != 0) {
+            throw new IOException("Invalid XMLDSIG format of ECDSA signature");
+        }
+
         int rawLen = xmldsigBytes.length / 2;
+
+        // Reject a degenerate (r, s): r == 0 or s == 0 is never a valid ECDSA
+        // signature. Rejecting here, before anything is handed to the JCE
+        // provider, blocks the r=s=0 "psychic signature" forgery
+        // (CVE-2022-21449 class) on providers that do not range-check (r, s).
+        if (isAllZero(xmldsigBytes, 0, rawLen) || isAllZero(xmldsigBytes, rawLen, rawLen)) {
+            throw new IOException("Invalid XMLDSIG format of ECDSA signature");
+        }
 
         int i;
 
@@ -172,6 +186,15 @@ public final class ECDSAUtils {
         System.arraycopy(xmldsigBytes, 2 * rawLen - k, asn1Bytes, offset + l - k, k);
 
         return asn1Bytes;
+    }
+
+    private static boolean isAllZero(byte[] bytes, int offset, int len) {
+        for (int i = offset; i < offset + len; i++) {
+            if (bytes[i] != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static final List<ECCurveDefinition> ecCurveDefinitions = new ArrayList<>();

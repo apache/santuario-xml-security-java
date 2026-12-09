@@ -259,13 +259,11 @@ class ECDSAConversionTest {
     void testOddLengthXMLDSIGRejected() {
         byte[] oddLength = new byte[63]; // Should be even (r and s are equal length)
 
-        // The conversion expects even length (half for r, half for s)
-        assertDoesNotThrow(() -> {
-            // Current implementation doesn't validate odd length, it will just truncate
-            // This test documents the behavior
-            byte[] result = ECDSAUtils.convertXMLDSIGtoASN1(oddLength);
-            assertNotNull(result);
-        });
+        // An odd length cannot be a raw r||s pair and is rejected rather than
+        // silently truncated.
+        assertThrows(IOException.class, () -> {
+            ECDSAUtils.convertXMLDSIGtoASN1(oddLength);
+        }, "Odd-length XMLDSIG ECDSA signature should be rejected");
     }
 
     /**
@@ -286,17 +284,45 @@ class ECDSAConversionTest {
     }
 
     /**
-     * Test all-zeros XMLDSIG (edge case).
+     * Test all-zeros XMLDSIG (the r=s=0 "psychic signature" vector, CVE-2022-21449
+     * class) is rejected rather than forwarded to the JCE provider.
      */
     @Test
-    void testAllZerosXMLDSIG() throws IOException {
+    void testAllZerosXMLDSIGRejected() {
         byte[] allZeros = new byte[64];
 
-        byte[] asn1 = ECDSAUtils.convertXMLDSIGtoASN1(allZeros);
-        assertNotNull(asn1);
+        assertThrows(IOException.class, () -> {
+            ECDSAUtils.convertXMLDSIGtoASN1(allZeros);
+        }, "r=0, s=0 ECDSA signature must be rejected");
+    }
 
-        // Should represent r=0, s=0 in ASN.1
-        assertTrue(asn1.length > 0, "Should produce valid ASN.1 for zero values");
+    /**
+     * A zero r (or zero s) with the other half non-zero is still an invalid
+     * ECDSA signature and must be rejected.
+     */
+    @Test
+    void testZeroComponentXMLDSIGRejected() {
+        byte[] zeroR = new byte[64];
+        zeroR[63] = 0x07; // s = 7, r = 0
+        assertThrows(IOException.class, () -> {
+            ECDSAUtils.convertXMLDSIGtoASN1(zeroR);
+        }, "r=0 ECDSA signature must be rejected");
+
+        byte[] zeroS = new byte[64];
+        zeroS[31] = 0x05; // r = 5, s = 0
+        assertThrows(IOException.class, () -> {
+            ECDSAUtils.convertXMLDSIGtoASN1(zeroS);
+        }, "s=0 ECDSA signature must be rejected");
+    }
+
+    /**
+     * An empty XMLDSIG value is rejected.
+     */
+    @Test
+    void testEmptyXMLDSIGRejected() {
+        assertThrows(IOException.class, () -> {
+            ECDSAUtils.convertXMLDSIGtoASN1(new byte[0]);
+        }, "Empty XMLDSIG ECDSA signature must be rejected");
     }
 
     /**
