@@ -351,12 +351,17 @@ public class Manifest extends SignatureElementProxy {
                         XMLSignatureInput signedManifestNodes =
                             currentRef.dereferenceURIandPerformTransforms(null);
                         Set<Node> nl = signedManifestNodes.getNodeSet();
+                        // getNodeSet() is the raw sub-tree and ignores the Reference's
+                        // node filters, so restrict candidates to the digest-covered
+                        // nodes to avoid following an uncovered ds:Manifest.
+                        List<NodeFilter> nodeFilters = signedManifestNodes.getNodeFilters();
                         Manifest referencedManifest = null;
 
                         for (Node n : nl) {
                             if (n.getNodeType() == Node.ELEMENT_NODE
-                                && ((Element) n).getNamespaceURI().equals(Constants.SignatureSpecNS)
-                                && ((Element) n).getLocalName().equals(Constants._TAG_MANIFEST)
+                                && Constants.SignatureSpecNS.equals(((Element) n).getNamespaceURI())
+                                && Constants._TAG_MANIFEST.equals(((Element) n).getLocalName())
+                                && isCoveredByFilters(n, nodeFilters)
                             ) {
                                 try {
                                     referencedManifest =
@@ -410,6 +415,31 @@ public class Manifest extends SignatureElementProxy {
         }
 
         return verify;
+    }
+
+    /**
+     * Returns true if the node is part of the node-set that the Reference's
+     * transform chain actually produced, i.e. every node filter includes it.
+     * Mirrors the inclusion rule used during canonicalization
+     * ({@code CanonicalizerBase}): a node is included only when every filter
+     * returns 1. An empty/absent filter list means no filtering, so the node
+     * is covered.
+     */
+    private static boolean isCoveredByFilters(Node n, List<NodeFilter> nodeFilters)
+        throws XMLSecurityException {
+        if (nodeFilters == null || nodeFilters.isEmpty()) {
+            return true;
+        }
+        for (NodeFilter filter : nodeFilters) {
+            try {
+                if (filter.isNodeInclude(n) != 1) {
+                    return false;
+                }
+            } catch (Exception ex) {
+                throw new XMLSecurityException(ex);
+            }
+        }
+        return true;
     }
 
     /**
