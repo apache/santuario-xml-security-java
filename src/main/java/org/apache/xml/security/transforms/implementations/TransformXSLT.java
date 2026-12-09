@@ -94,7 +94,12 @@ public class TransformXSLT extends TransformSpi {
                     tFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
                     tFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
                 } catch (IllegalArgumentException ex) {
-                    // ignore
+                    // Under secure validation the external-access restrictions are
+                    // mandatory; if this TransformerFactory cannot apply them, fail
+                    // closed rather than run the stylesheet with external access.
+                    Object[] exArgs = { Transforms.TRANSFORM_XSLT };
+                    throw new TransformationException(
+                        ex, "signature.Transform.ForbiddenTransform", exArgs);
                 }
             }
 

@@ -256,31 +256,18 @@ public class Transforms extends SignatureElementProxy {
             int last = this.getLength() - 1;
             for (int i = 0; i < last; i++) {
                 Transform t = this.item(i);
-                LOG.debug("Perform the ({})th {} transform", i, t.getURI());
-                checkSecureValidation(t);
+                LOG.debug("Perform the ({0})th {1} transform", i, t.getURI());
                 xmlSignatureInput = t.performTransform(xmlSignatureInput, secureValidation);
             }
             if (last >= 0) {
                 Transform t = this.item(last);
-                LOG.debug("Perform the ({})th {} transform", last, t.getURI());
-                checkSecureValidation(t);
+                LOG.debug("Perform the ({0})th {1} transform", last, t.getURI());
                 xmlSignatureInput = t.performTransform(xmlSignatureInput, os, secureValidation);
             }
 
             return xmlSignatureInput;
         } catch (IOException | CanonicalizationException | InvalidCanonicalizerException ex) {
             throw new TransformationException(ex);
-        }
-    }
-
-    private void checkSecureValidation(Transform transform) throws TransformationException {
-        String uri = transform.getURI();
-        if (secureValidation && Transforms.TRANSFORM_XSLT.equals(uri)) {
-            Object[] exArgs = { uri };
-
-            throw new TransformationException(
-                "signature.Transform.ForbiddenTransform", exArgs
-            );
         }
     }
 

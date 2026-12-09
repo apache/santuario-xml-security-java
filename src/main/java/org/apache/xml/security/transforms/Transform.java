@@ -323,6 +323,15 @@ public final class Transform extends SignatureElementProxy {
         InvalidCanonicalizerException, TransformationException {
         XMLSignatureInput result = null;
 
+        // Enforce the secure-validation transform policy here, at the single
+        // dispatch site, so every caller is gated -- not only the loop in
+        // Transforms.performTransforms (the core verify path), but also direct
+        // callers such as Reference.getNodesetBeforeFirstCanonicalization.
+        if (secureValidation && Transforms.TRANSFORM_XSLT.equals(getURI())) {
+            Object[] exArgs = { getURI() };
+            throw new TransformationException("signature.Transform.ForbiddenTransform", exArgs);
+        }
+
         try {
             result = transformSpi.enginePerformTransform(input, os, getElement(), baseURI, secureValidation);
         } catch (ParserConfigurationException ex) {
