@@ -103,6 +103,14 @@ public class KeyInfo extends ElementProxy {
      */
     private List<KeyResolverSpi> internalKeyResolvers = new ArrayList<>();
 
+    /**
+     * The maximum number of RetrievalMethod elements a KeyInfo may contain with
+     * secure validation. Each one is dereferenced and has its transforms applied
+     * before any key is found, so the count must be bounded as well as the
+     * per-RetrievalMethod transform chain.
+     */
+    public static final int MAXIMUM_RETRIEVAL_METHOD_COUNT = 5;
+
     private boolean secureValidation = true;
 
     /**
@@ -832,7 +840,18 @@ public class KeyInfo extends ElementProxy {
         }
     }
 
+    private void checkRetrievalMethodCount() throws KeyResolverException {
+        if (secureValidation) {
+            int count = lengthRetrievalMethod();
+            if (count > MAXIMUM_RETRIEVAL_METHOD_COUNT) {
+                Object[] exArgs = { count, MAXIMUM_RETRIEVAL_METHOD_COUNT };
+                throw new KeyResolverException("KeyInfo.tooManyRetrievalMethods", exArgs);
+            }
+        }
+    }
+
     private PublicKey getPublicKeyInternal() throws KeyResolverException {
+        checkRetrievalMethodCount();
         PublicKey pk = this.getPublicKeyFromInternalResolvers();
 
         if (pk != null) {
@@ -936,6 +955,7 @@ public class KeyInfo extends ElementProxy {
     }
 
     private X509Certificate getX509CertificateInternal() throws KeyResolverException {
+        checkRetrievalMethodCount();
         // First search using the individual resolvers from the user
         X509Certificate cert = this.getX509CertificateFromInternalResolvers();
 
@@ -1044,6 +1064,7 @@ public class KeyInfo extends ElementProxy {
     }
 
     private SecretKey getSecretKeyInternal() throws KeyResolverException {
+        checkRetrievalMethodCount();
         SecretKey sk = this.getSecretKeyFromInternalResolvers();
 
         if (sk != null) {
@@ -1143,6 +1164,7 @@ public class KeyInfo extends ElementProxy {
     }
 
     private PrivateKey getPrivateKeyInternal() throws KeyResolverException {
+        checkRetrievalMethodCount();
         PrivateKey pk = this.getPrivateKeyFromInternalResolvers();
 
         if (pk != null) {
