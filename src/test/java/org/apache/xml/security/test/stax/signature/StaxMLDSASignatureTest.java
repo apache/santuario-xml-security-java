@@ -40,7 +40,7 @@ import org.apache.xml.security.utils.Constants;
 import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.w3c.dom.Document;
@@ -53,10 +53,12 @@ import org.w3c.dom.Text;
  */
 class StaxMLDSASignatureTest extends AbstractSignatureCreationTest {
 
-    private static final Map<String, KeyPair> keyPairs = new HashMap<>();
+    // Fresh keys for every test: signing destroys the signing key afterwards where the key
+    // supports it (as BouncyCastle keys do), so a key cannot be shared between tests
+    private final Map<String, KeyPair> keyPairs = new HashMap<>();
 
-    @BeforeAll
-    static void generateKeys() throws Exception {
+    @BeforeEach
+    void generateKeys() throws Exception {
         if (!isBcInstalled()) {
             return;
         }
