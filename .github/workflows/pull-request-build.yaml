@@ -18,7 +18,12 @@ jobs:
       fail-fast: false
       matrix:
         java: ['11', '17', '21', '25']
-    name: Build (JDK ${{ matrix.java }})
+        profile: ['']
+        include:
+          # Also run the build with BouncyCastle on the test classpath
+          - java: '17'
+            profile: 'bouncycastle'
+    name: Build (JDK ${{ matrix.java }}${{ matrix.profile && format(', {0}', matrix.profile) || '' }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v3.5.0
       - name: Set up JDK ${{ matrix.java }}
@@ -28,7 +33,7 @@ jobs:
           distribution: 'temurin'
           cache: maven
       - name: Build with Apache Maven
-        run: mvn -U clean install -Djava.awt.headless=true -fae -B
+        run: mvn -U clean install -Djava.awt.headless=true -fae -B ${{ matrix.profile && format('-P {0}', matrix.profile) || '' }}
     env: 
        MAVEN_OPTS: "-Xmx1024M"
 
