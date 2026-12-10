@@ -338,6 +338,14 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                             }
 
                             int wrapKeyBitLength = KeyUtils.getAESKeyBitSizeForWrapAlgorithm(dataEncapsulationAlgorithm);
+                            // the derived key length comes from DataEncapsulationMethod; an optional ghc:KeyLen
+                            // must agree with it, as on the DOM side
+                            Element keyLenElement = XMLUtils.selectNode(
+                                    keyEncapsulationMethodElement.getFirstChild(), XMLSecurityConstants.NS_GHC,
+                                    "KeyLen", 0);
+                            if (keyLenElement != null) {
+                                validateKeyLen(keyLenElement, wrapKeyBitLength / 8);
+                            }
                             KeyDerivationMethodImpl keyDerivationMethod = new KeyDerivationMethodImpl(keyDerivationMethodElement, null);
                             KeyDerivationParameters kdp = XMLCipherUtil.constructKeyDerivationParameter(keyDerivationMethod, wrapKeyBitLength);
 
@@ -382,6 +390,20 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                             throw e;
                         } catch (Exception e) {
                             throw new XMLSecurityException(e);
+                        }
+                    }
+
+                    private void validateKeyLen(Element keyLenElement, int expectedKeyLen) throws XMLSecurityException {
+                        String text = keyLenElement.getTextContent();
+                        int keyLen;
+                        try {
+                            keyLen = text == null ? -1 : Integer.parseInt(text.trim());
+                        } catch (NumberFormatException e) {
+                            keyLen = -1;
+                        }
+                        if (keyLen != expectedKeyLen) {
+                            throw new XMLSecurityException("KeyDerivation.InvalidParameter",
+                                    new Object[] {EncryptionConstants._TAG_KEYLEN});
                         }
                     }
 

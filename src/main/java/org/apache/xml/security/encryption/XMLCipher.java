@@ -1828,15 +1828,17 @@ public final class XMLCipher {
      * @param encMethod the EncryptionMethod containing the Generic Hybrid Cipher key encapsulation data
      * @param kek the key encryption key: the recipient's ML-KEM private key
      * @return KeyEncapsulationParameters object containing the key encapsulation data
-     *       or null if the provided key is not a PrivateKey
+     * @throws XMLSecurityException if the provided key is not a PrivateKey, or the key
+     *       encapsulation data is missing or invalid
      */
     private KeyEncapsulationParameters constructKeyEncapsulationParameters(EncryptionMethod encMethod, Key kek)
             throws XMLSecurityException {
 
+        // A Generic Hybrid Cipher EncryptedKey can only be decrypted with a KEM private key: do not fall
+        // back to unwrapping the KEM ciphertext directly with some other (e.g. symmetric) key
         if (!(kek instanceof PrivateKey)) {
-            LOG.log(Level.INFO,"The EncryptedKey key is using Generic Hybrid Cipher key encapsulation data, " +
-                    "but provided key is not a PrivateKey. Skipping Key Encapsulation data processing.");
-            return null;
+            throw new XMLEncryptionException("algorithms.WrongKeyForThisOperation",
+                    kek == null ? "null" : kek.getClass().getName(), "java.security.PrivateKey");
         }
 
         String kemAlgorithm = encMethod.getKeyEncapsulationAlgorithm();

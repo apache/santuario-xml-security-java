@@ -231,6 +231,9 @@ public class KeyUtils {
      * @throws XMLEncryptionException if the key wrap algorithm is not supported
      */
     public static int getAESKeyBitSizeForWrapAlgorithm(String keyWrapAlg) throws XMLEncryptionException {
+        if (keyWrapAlg == null) {
+            throw new XMLEncryptionException("Unsupported KeyWrap Algorithm");
+        }
         switch (keyWrapAlg) {
             case EncryptionConstants.ALGO_ID_KEYWRAP_AES128:
                 return 128;
