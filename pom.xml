@@ -90,6 +90,7 @@
     <properties>
         <activation-api.version>2.1.4</activation-api.version>
         <bcprov.version>1.87</bcprov.version>
+        <skipBouncyCastleTests>false</skipBouncyCastleTests>
         <clirr.version>2.9</clirr.version>
         <commons.codec.version>1.23.0</commons.codec.version>
         <hamcrest.version>3.0</hamcrest.version>
@@ -535,6 +536,25 @@
                     </environmentVariables>
                 </configuration>
                 <executions>
+                    <!-- Run the whole unit test suite a second time with BouncyCastle on the
+                         test classpath. Skip with -DskipBouncyCastleTests -->
+                    <execution>
+                        <id>bouncycastle-tests</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${skipBouncyCastleTests}</skip>
+                            <additionalClasspathDependencies>
+                                <additionalClasspathDependency>
+                                    <groupId>org.bouncycastle</groupId>
+                                    <artifactId>bcprov-jdk18on</artifactId>
+                                    <version>${bcprov.version}</version>
+                                </additionalClasspathDependency>
+                            </additionalClasspathDependencies>
+                            <reportsDirectory>${project.build.directory}/surefire-reports-bouncycastle</reportsDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>formatting-ignore-line-breaks</id>
                         <goals>

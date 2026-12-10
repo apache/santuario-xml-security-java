@@ -1290,7 +1290,7 @@ class XMLCipherTest {
         }
         EncryptedData encryptedData = cipher.encryptData(document, null, new ByteArrayInputStream(dataToEncrypt));
 
-        XMLCipher decipher = XMLCipher.getInstance(XMLCipher.AES_128);
+        XMLCipher decipher = XMLCipher.getInstance(XMLCipher.AES_128_GCM);
         decipher.init(XMLCipher.DECRYPT_MODE, key);
         String algorithm = encryptedData.getEncryptionMethod().getAlgorithm();
         assertEquals(XMLCipher.AES_128_GCM, algorithm);
