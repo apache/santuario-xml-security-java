@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -39,7 +40,6 @@ import org.apache.xml.security.stax.ext.InboundXMLSec;
 import org.apache.xml.security.stax.ext.XMLSec;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
 import org.apache.xml.security.test.stax.utils.StAX2DOM;
-import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
@@ -66,7 +66,12 @@ class DecryptionWrapperEndTest {
     private final XMLInputFactory xmlInputFactory = XMLInputFactory.newInstance();
 
     private static byte[] encrypt(String xml, SecretKey key, String algorithm) throws Exception {
-        Document doc = XMLUtils.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), false);
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        dbf.setNamespaceAware(true);
+        // Lift the JDK parser's element depth limit (100 by default from JDK 25): some test
+        // plaintexts are nested deeper than that, to exceed the decryption-side limit
+        dbf.setAttribute("http://www.oracle.com/xml/jaxp/properties/maxElementDepth", 0);
+        Document doc = dbf.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         XMLCipher cipher = XMLCipher.getInstance(algorithm);
         cipher.init(XMLCipher.ENCRYPT_MODE, key);
         cipher.doFinal(doc, (Element) doc.getElementsByTagName("secret").item(0), false);
