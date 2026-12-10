@@ -40,6 +40,7 @@ import org.apache.xml.security.stax.ext.SecurePart;
 import org.apache.xml.security.stax.ext.XMLSec;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
+import org.apache.xml.security.stax.securityEvent.AlgorithmSuiteSecurityEvent;
 import org.apache.xml.security.stax.securityEvent.KeyValueTokenSecurityEvent;
 import org.apache.xml.security.stax.securityEvent.SecurityEvent;
 import org.apache.xml.security.stax.securityToken.SecurityTokenConstants;
@@ -112,6 +113,18 @@ class StaxMLDSAKeyValueInboundTest extends AbstractSignatureCreationTest {
         Assertions.assertNotNull(resolved, "Expected a KeyValueTokenSecurityEvent carrying the resolved key");
         Assertions.assertArrayEquals(kp.getPublic().getEncoded(), resolved.getEncoded(),
             "Key resolved from DEREncodedKeyValue must be the signer's public key");
+
+        // The signature key is reported with its ML-DSA parameter set as the key length
+        int expectedKeyLength = Integer.parseInt(jcaAlgorithm.substring("ML-DSA-".length()));
+        boolean reported = false;
+        for (SecurityEvent event : events) {
+            if (event instanceof AlgorithmSuiteSecurityEvent
+                && sigAlgorithm.equals(((AlgorithmSuiteSecurityEvent) event).getAlgorithmURI())) {
+                Assertions.assertEquals(expectedKeyLength, ((AlgorithmSuiteSecurityEvent) event).getKeyLength());
+                reported = true;
+            }
+        }
+        Assertions.assertTrue(reported, "Expected an AlgorithmSuiteSecurityEvent for the signature algorithm");
     }
 
     @ParameterizedTest
@@ -252,6 +265,60 @@ class StaxMLDSAKeyValueInboundTest extends AbstractSignatureCreationTest {
             new javax.xml.transform.dom.DOMSource(document),
             new javax.xml.transform.stream.StreamResult(bos));
         return bos.toByteArray();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519,Ed25519,255",
+        "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed448,Ed448,448"
+    })
+    void testInboundReportsEdDSAKeyLength(String sigAlgorithm, String jcaAlgorithm, int keyLength)
+        throws Exception {
+        KeyPair kp = KeyPairGenerator.getInstance(jcaAlgorithm).generateKeyPair();
+        byte[] signed = signWithKeyValue(sigAlgorithm, kp);
+
+        List<SecurityEvent> events = new ArrayList<>();
+        verifyInbound(signed, events);
+
+        boolean reported = false;
+        for (SecurityEvent event : events) {
+            if (event instanceof AlgorithmSuiteSecurityEvent
+                && sigAlgorithm.equals(((AlgorithmSuiteSecurityEvent) event).getAlgorithmURI())) {
+                Assertions.assertEquals(keyLength, ((AlgorithmSuiteSecurityEvent) event).getKeyLength());
+                reported = true;
+            }
+        }
+        Assertions.assertTrue(reported, "Expected an AlgorithmSuiteSecurityEvent for the signature algorithm");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44,ML-DSA-44",
+        "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65,ML-DSA-65",
+        "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87,ML-DSA-87"
+    })
+    void testInboundRejectsSignatureContext(String sigAlgorithm, String jcaAlgorithm) throws Exception {
+        Assumptions.assumeTrue(isBcInstalled() && keyPairs.containsKey(jcaAlgorithm),
+            "ML-DSA requires BouncyCastle 1.81+");
+
+        byte[] signed = signWithKeyValue(sigAlgorithm, keyPairs.get(jcaAlgorithm));
+        Document doc;
+        try (InputStream is = new ByteArrayInputStream(signed)) {
+            doc = XMLUtils.read(is, false);
+        }
+        Element sig = (Element) doc.getElementsByTagNameNS(Constants.SignatureSpecNS, "Signature").item(0);
+        Element object = doc.createElementNS(Constants.SignatureSpecNS, sig.getPrefix() + ":Object");
+        Element ctx = doc.createElementNS(Constants.XML_DSIG_NS_MORE_26_08, "dsig-more:SignatureContext");
+        ctx.setAttributeNS(Constants.NamespaceSpecNS, "xmlns:dsig-more", Constants.XML_DSIG_NS_MORE_26_08);
+        ctx.setTextContent("ZW1haWwtc2lnbmF0dXJl");
+        object.appendChild(ctx);
+        sig.appendChild(object);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        XMLUtils.outputDOM(doc, bos);
+
+        XMLStreamException ex = Assertions.assertThrows(XMLStreamException.class,
+            () -> verifyInbound(bos.toByteArray(), new ArrayList<>()));
+        Assertions.assertTrue(messageChain(ex).contains("SignatureContext"), messageChain(ex));
     }
 
     private Document verifyInbound(byte[] signed, List<SecurityEvent> events) throws Exception {

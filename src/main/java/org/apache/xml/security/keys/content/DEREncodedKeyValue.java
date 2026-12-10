@@ -60,17 +60,20 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
      * KeyFactory, for one, does not check the OID, and decodes for example an X448 key whose bytes
      * start with a DER INTEGER as a DSA key.
      */
-    private static final Map<String, String[]> KEY_TYPES_BY_OID = Map.of(
-            "1.2.840.113549.1.1.1", new String[] {"RSA"},
-            "1.2.840.113549.1.1.10", new String[] {"RSASSA-PSS"},
-            "1.2.840.10040.4.1", new String[] {"DSA"},
-            "1.2.840.10045.2.1", new String[] {"EC"},
-            "1.2.840.113549.1.3.1", new String[] {"DiffieHellman", "DH"},
-            "1.2.840.10046.2.1", new String[] {"DiffieHellman", "DH"},
-            "1.3.101.110", new String[] {"X25519", "XDH"},
-            "1.3.101.111", new String[] {"X448", "XDH"},
-            "1.3.101.112", new String[] {"Ed25519", "EdDSA"},
-            "1.3.101.113", new String[] {"Ed448", "EdDSA"});
+    private static final Map<String, String[]> KEY_TYPES_BY_OID = Map.ofEntries(
+            Map.entry("1.2.840.113549.1.1.1", new String[] {"RSA"}),
+            Map.entry("1.2.840.113549.1.1.10", new String[] {"RSASSA-PSS"}),
+            Map.entry("1.2.840.10040.4.1", new String[] {"DSA"}),
+            Map.entry("1.2.840.10045.2.1", new String[] {"EC"}),
+            Map.entry("1.2.840.113549.1.3.1", new String[] {"DiffieHellman", "DH"}),
+            Map.entry("1.2.840.10046.2.1", new String[] {"DiffieHellman", "DH"}),
+            Map.entry("1.3.101.110", new String[] {"X25519", "XDH"}),
+            Map.entry("1.3.101.111", new String[] {"X448", "XDH"}),
+            Map.entry("1.3.101.112", new String[] {"Ed25519", "EdDSA"}),
+            Map.entry("1.3.101.113", new String[] {"Ed448", "EdDSA"}),
+            Map.entry("2.16.840.1.101.3.4.3.17", new String[] {"ML-DSA-44", "ML-DSA"}),
+            Map.entry("2.16.840.1.101.3.4.3.18", new String[] {"ML-DSA-65", "ML-DSA"}),
+            Map.entry("2.16.840.1.101.3.4.3.19", new String[] {"ML-DSA-87", "ML-DSA"}));
 
     /**
      * Constructor DEREncodedKeyValue
@@ -139,8 +142,17 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
      * @throws XMLSecurityException
      */
     public PublicKey getPublicKey() throws XMLSecurityException {
-        byte[] encodedKey = getBytesFromTextChild();
+        return decodePublicKey(getBytesFromTextChild());
+    }
 
+    /**
+     * Decodes the DER-encoded SubjectPublicKeyInfo of a {@code dsig11:DEREncodedKeyValue}.
+     *
+     * @param encodedKey the DER encoding of the public key
+     * @return the public key
+     * @throws XMLSecurityException if no supported key type can decode it
+     */
+    public static PublicKey decodePublicKey(byte[] encodedKey) throws XMLSecurityException {
         // Decode the key with the key type its algorithm OID names, if known. Otherwise iterate
         // over the supported key types until one produces a public key.
         String algorithmOID = getAlgorithmOID(encodedKey);

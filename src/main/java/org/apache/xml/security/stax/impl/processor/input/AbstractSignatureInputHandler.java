@@ -41,14 +41,17 @@ import java.util.Set;
 
 import javax.security.auth.DestroyFailedException;
 import javax.security.auth.Destroyable;
+import javax.xml.namespace.QName;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 import org.apache.xml.security.algorithms.implementations.SignatureBaseRSA.SignatureRSASSAPSS.DigestAlgorithm;
+import org.apache.xml.security.algorithms.implementations.SignatureMLDSA;
 import org.apache.xml.security.binding.excc14n.InclusiveNamespaces;
 import org.apache.xml.security.binding.xmldsig.CanonicalizationMethodType;
+import org.apache.xml.security.binding.xmldsig.ObjectType;
 import org.apache.xml.security.binding.xmldsig.SignatureMethodType;
 import org.apache.xml.security.binding.xmldsig.SignatureType;
 import org.apache.xml.security.binding.xmldsig.SignedInfoType;
@@ -73,9 +76,11 @@ import org.apache.xml.security.stax.impl.transformer.canonicalizer.Canonicalizer
 import org.apache.xml.security.stax.impl.util.IDGenerator;
 import org.apache.xml.security.stax.impl.util.SignerOutputStream;
 import org.apache.xml.security.stax.securityToken.InboundSecurityToken;
+import org.apache.xml.security.utils.Constants;
 import org.apache.xml.security.utils.UnsyncBufferedOutputStream;
 import org.apache.xml.security.utils.UnsyncByteArrayInputStream;
 import org.apache.xml.security.utils.UnsyncByteArrayOutputStream;
+import org.w3c.dom.Element;
 
 import static org.apache.xml.security.algorithms.implementations.SignatureBaseRSA.SignatureRSASSAPSS.DigestAlgorithm.SHA256;
 import static org.apache.xml.security.algorithms.implementations.SignatureBaseRSA.SignatureRSASSAPSS.DigestAlgorithm.fromXmlDigestAlgorithm;
@@ -117,6 +122,7 @@ public abstract class AbstractSignatureInputHandler extends AbstractInputSecurit
         if (signatureType.getSignatureValue() == null) {
             throw new XMLSecurityException("stax.signature.signatureValueMissing");
         }
+        checkForUnsupportedSignatureContext(signatureType);
         if (signatureType.getId() == null) {
             signatureType.setId(IDGenerator.generateID(null));
         }
@@ -124,6 +130,35 @@ public abstract class AbstractSignatureInputHandler extends AbstractInputSecurit
         XMLSecEvent signatureEvent = getResponsibleStartXMLEvent(eventQueue, index);
         addSignatureReferenceInputProcessorToChain(inputProcessorChain, securityProperties, signatureType,
             inboundSecurityToken, signatureEvent.isStartElement() ? signatureEvent.asStartElement() : null);
+    }
+
+    /**
+     * Rejects an ML-DSA signature that carries a {@code SignatureContext} element as the content of
+     * one of its ds:Object elements, as the DOM APIs do: see {@link SignatureMLDSA#getSignatureContext}.
+     * The StAX outbound side never writes a ds:Object, so it cannot produce one.
+     */
+    private static void checkForUnsupportedSignatureContext(SignatureType signatureType)
+            throws XMLSecurityException {
+        if (!SignatureMLDSA.isMLDSA(signatureType.getSignedInfo().getSignatureMethod().getAlgorithm())) {
+            return;
+        }
+        for (ObjectType objectType : signatureType.getObject()) {
+            for (Object content : objectType.getContent()) {
+                boolean signatureContext = false;
+                if (content instanceof Element) {
+                    Element element = (Element) content;
+                    signatureContext =
+                        SignatureMLDSA.isSignatureContext(element.getNamespaceURI(), element.getLocalName());
+                } else if (content instanceof JAXBElement) {
+                    QName name = ((JAXBElement<?>) content).getName();
+                    signatureContext = SignatureMLDSA.isSignatureContext(name.getNamespaceURI(), name.getLocalPart());
+                }
+                if (signatureContext) {
+                    throw new XMLSecurityException("signature.SignatureContextUnsupported",
+                        new Object[] {Constants.XML_DSIG_NS_MORE_26_08 + Constants._TAG_SIGNATURECONTEXT});
+                }
+            }
+        }
     }
 
     /**

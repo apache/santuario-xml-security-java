@@ -141,22 +141,12 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
      * @return the parameter set number, or -1 if the key is not an ML-KEM key
      */
     private static int mlKemKeyLength(Key key) {
-        String name = key.getAlgorithm();
-        if ("ML-KEM".equalsIgnoreCase(name)) {
-            try {
-                // AsymmetricKey#getParams(), Java 22+
-                Object params = Class.forName("java.security.AsymmetricKey").getMethod("getParams").invoke(key);
-                if (params instanceof NamedParameterSpec) {
-                    name = ((NamedParameterSpec) params).getName();
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return -1;
-            }
-        }
+        // AsymmetricKey#getParams(), Java 22+
+        String name = parameterSetName(key, "ML-KEM", "java.security.AsymmetricKey");
         if (name == null) {
             return -1;
         }
-        switch (name.toUpperCase(Locale.ROOT)) {
+        switch (name) {
             case "ML-KEM-512":
                 return 512;
             case "ML-KEM-768":
@@ -166,6 +156,72 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
             default:
                 return -1;
         }
+    }
+
+    /**
+     * The key length of an ML-DSA (FIPS 204) key, as the number of its parameter set: 44, 65 or 87
+     * for ML-DSA-44, ML-DSA-65 and ML-DSA-87, as for ML-KEM keys.
+     *
+     * @return the parameter set number, or -1 if the key is not an ML-DSA key
+     */
+    private static int mlDsaKeyLength(Key key) {
+        // AsymmetricKey#getParams(), Java 22+
+        String name = parameterSetName(key, "ML-DSA", "java.security.AsymmetricKey");
+        if (name == null) {
+            return -1;
+        }
+        switch (name) {
+            case "ML-DSA-44":
+                return 44;
+            case "ML-DSA-65":
+                return 65;
+            case "ML-DSA-87":
+                return 87;
+            default:
+                return -1;
+        }
+    }
+
+    /**
+     * The key length of an EdDSA key, as the JDK reports it: 255 for Ed25519 and 448 for Ed448.
+     *
+     * @return the key length, or -1 if the key is not an EdDSA key
+     */
+    private static int edDsaKeyLength(Key key) {
+        // EdECKey#getParams(), Java 15+
+        String name = parameterSetName(key, "EdDSA", "java.security.interfaces.EdECKey");
+        if (name == null) {
+            return -1;
+        }
+        switch (name) {
+            case "ED25519":
+                return 255;
+            case "ED448":
+                return 448;
+            default:
+                return -1;
+        }
+    }
+
+    /**
+     * The upper-case parameter set name of a key: its algorithm name (e.g. BouncyCastle's "ML-KEM-768"),
+     * or, when the algorithm is just the family (e.g. the JDK's "ML-KEM"), the name of the
+     * NamedParameterSpec that the getParams() method of the given key interface returns.
+     *
+     * @return the parameter set name, or null if it cannot be determined
+     */
+    private static String parameterSetName(Key key, String family, String keyInterface) {
+        String name = key.getAlgorithm();
+        if (family.equalsIgnoreCase(name)) {
+            try {
+                Class<?> keyClass = Class.forName(keyInterface);
+                Object params = keyClass.isInstance(key) ? keyClass.getMethod("getParams").invoke(key) : null;
+                name = params instanceof NamedParameterSpec ? ((NamedParameterSpec) params).getName() : null;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return null;
+            }
+        }
+        return name == null ? null : name.toUpperCase(Locale.ROOT);
     }
 
     /**
@@ -262,10 +318,14 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
                     algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) publicKey).getParams().getP().bitLength());
                 } else if (publicKey instanceof ECKey) {
                     algorithmSuiteSecurityEvent.setKeyLength(((ECKey) publicKey).getParams().getOrder().bitLength());
+                } else if (mlDsaKeyLength(publicKey) > 0) {
+                    // ML-DSA (FIPS 204) has no classical key size: report its parameter set
+                    algorithmSuiteSecurityEvent.setKeyLength(mlDsaKeyLength(publicKey));
+                } else if (edDsaKeyLength(publicKey) > 0) {
+                    algorithmSuiteSecurityEvent.setKeyLength(edDsaKeyLength(publicKey));
                 } else {
-                    // PQC or other asymmetric public key types (e.g. ML-DSA, ML-KEM): key length not classically defined
-                    byte[] encoded = publicKey.getEncoded();
-                    algorithmSuiteSecurityEvent.setKeyLength(encoded != null ? encoded.length * 8 : 0);
+                    throw new XMLSecurityException("java.security.UnknownKeyType",
+                                                   new Object[] {publicKey.getClass().getName()});
                 }
                 inboundSecurityContext.registerSecurityEvent(algorithmSuiteSecurityEvent);
             }

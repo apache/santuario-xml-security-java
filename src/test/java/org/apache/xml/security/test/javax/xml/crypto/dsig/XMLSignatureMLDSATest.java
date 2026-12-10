@@ -469,6 +469,48 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
      * as the last child of the {@code ds:Signature} element, simulating a signature that carries an
      * ML-DSA signature context.
      */
+    @ParameterizedTest
+    @CsvSource({
+        XMLSignature.ALGO_ID_SIGNATURE_MLDSA_44 + ",ml-dsa-44",
+        XMLSignature.ALGO_ID_SIGNATURE_MLDSA_65 + ",ml-dsa-65",
+        XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
+    })
+    void testMLDSANativeVerifyIgnoresNestedSignatureContext(String signatureAlgorithmURI, String alias)
+        throws Exception {
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        byte[] signedXml = doSignWithJcpApi(signatureAlgorithmURI, alias, false);
+
+        Document doc;
+        try (ByteArrayInputStream is = new ByteArrayInputStream(signedXml)) {
+            doc = XMLUtils.read(is, false);
+        }
+        Element sigElement = (Element) doc.getElementsByTagNameNS(
+            Constants.SignatureSpecNS, "Signature").item(0);
+        // ds:Object/ds:Signature/ds:Object/SignatureContext: the context of another signature
+        String prefix = sigElement.getPrefix() == null ? "" : sigElement.getPrefix() + ":";
+        Element object = doc.createElementNS(Constants.SignatureSpecNS, prefix + "Object");
+        Element nested = doc.createElementNS(Constants.SignatureSpecNS, prefix + "Signature");
+        Element nestedObject = doc.createElementNS(Constants.SignatureSpecNS, prefix + "Object");
+        Element ctx = doc.createElementNS(SIGNATURE_CONTEXT_NS, "dsig-more:SignatureContext");
+        ctx.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:dsig-more", SIGNATURE_CONTEXT_NS);
+        ctx.setTextContent("ZW1haWwtc2lnbmF0dXJl");
+        nestedObject.appendChild(ctx);
+        nested.appendChild(nestedObject);
+        object.appendChild(nested);
+        sigElement.appendChild(object);
+        org.w3c.dom.NodeList all = doc.getElementsByTagNameNS("*", "*");
+        for (int i = 0; i < all.getLength(); i++) {
+            Element e = (Element) all.item(i);
+            if (e.hasAttributeNS(null, "id")) {
+                e.setIdAttributeNS(null, "id", true);
+            }
+        }
+
+        X509Certificate cert = (X509Certificate) keyStore.getCertificate(alias);
+        XMLSignature signature = new XMLSignature(sigElement, "");
+        Assertions.assertTrue(signature.checkSignatureValue(cert));
+    }
+
     private byte[] injectSignatureContext(byte[] signedXml) throws Exception {
         Document doc;
         try (ByteArrayInputStream is = new ByteArrayInputStream(signedXml)) {
