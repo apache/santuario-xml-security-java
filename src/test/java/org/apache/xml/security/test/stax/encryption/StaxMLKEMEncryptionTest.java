@@ -74,6 +74,7 @@ import org.w3c.dom.Text;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -466,6 +467,27 @@ class StaxMLKEMEncryptionTest {
             }
         }
         assertEquals(1, kemEvents);
+    }
+
+    /**
+     * As on the DOM side, an optional ghc:KeyLen must agree with the key size of DataEncapsulationMethod
+     * (AES-256 KeyWrap here, 32 bytes); a KeyLen that does not, or is not a number, is rejected.
+     */
+    @ParameterizedTest
+    @CsvSource({"16", "200000000", "-1", "abc"})
+    void testMLKEMStaxInboundKeyLenMustMatchDataEncapsulation(String keyLen) throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+        Element keyLenElem = (Element) document.getElementsByTagNameNS(
+            EncryptionConstants.EncryptionSpecGHCNS, "KeyLen").item(0);
+        assertNotNull(keyLenElem, "expected a <KeyLen> element to mutate");
+        keyLenElem.setTextContent(keyLen);
+
+        XMLStreamException e =
+            assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
+        assertTrue(causeMessages(e).contains("KeyLen"), causeMessages(e));
     }
 
     private static String causeMessages(Throwable t) {

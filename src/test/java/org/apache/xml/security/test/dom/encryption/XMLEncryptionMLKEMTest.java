@@ -484,6 +484,52 @@ class XMLEncryptionMLKEMTest {
         assertTrue(e.getMessage().contains("does not match"), e.getMessage());
     }
 
+    /**
+     * A Generic Hybrid Cipher EncryptedKey without a DataEncapsulationMethod is rejected with a clear
+     * error, rather than a NullPointerException message.
+     */
+    @Test
+    void testMLKEMMissingDataEncapsulationMethodRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+        Element dem = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecGHCNS, "DataEncapsulationMethod").item(0);
+        assertNotNull(dem, "expected a <DataEncapsulationMethod> element to remove");
+        dem.getParentNode().removeChild(dem);
+
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> decryptDocument(encDoc, kp.getPrivate()));
+        assertTrue(e.getMessage().contains("Unsupported KeyWrap Algorithm"), e.getMessage());
+    }
+
+    /**
+     * A Generic Hybrid Cipher EncryptedKey needs the recipient's KEM private key: any other key is
+     * rejected, rather than used to unwrap the KEM ciphertext as if it were plain AES-KeyWrap.
+     */
+    @Test
+    void testMLKEMEncryptedKeyRequiresPrivateKey() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+        Element encDataElem = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedData").item(0);
+        XMLCipher decryptCipher = XMLCipher.getInstance();
+        decryptCipher.init(XMLCipher.DECRYPT_MODE, null);
+        EncryptedData encData = decryptCipher.loadEncryptedData(encDoc, encDataElem);
+        EncryptedKey ek = encData.getKeyInfo().itemEncryptedKey(0);
+
+        KeyGenerator kg = KeyGenerator.getInstance("AES");
+        kg.init(256);
+        XMLCipher unwrapCipher = XMLCipher.getInstance();
+        unwrapCipher.init(XMLCipher.UNWRAP_MODE, kg.generateKey());
+        XMLEncryptionException e = assertThrows(XMLEncryptionException.class,
+            () -> unwrapCipher.decryptKey(ek, encData.getEncryptionMethod().getAlgorithm()));
+        assertTrue(e.getMessage().contains("java.security.PrivateKey"), e.getMessage());
+    }
+
     /** Encrypts with an HKDF that carries explicit Salt and Info elements, so they exist to mutate. */
     private byte[] encryptToRecipientWithHkdfSaltAndInfo(PublicKey pubKey) throws Exception {
         int wrapKeyBitLength = KeyUtils.getAESKeyBitSizeForWrapAlgorithm(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);
