@@ -87,6 +87,9 @@ class X509CertificateResolverTest {
         String xml = "<ds:KeyInfo xmlns:ds=\"" + DS + "\">" + content + "</ds:KeyInfo>";
         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
         dbf.setNamespaceAware(true);
+        // Lift the JDK parser's element depth limit (100 by default from JDK 25) so the deeply
+        // nested input reaches the resolver
+        dbf.setAttribute("http://www.oracle.com/xml/jaxp/properties/maxElementDepth", 0);
         Document doc = dbf.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         KeyInfo keyInfo = new KeyInfo(doc.getDocumentElement(), "");
         keyInfo.setSecureValidation(true);
