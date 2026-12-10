@@ -42,6 +42,7 @@ import org.apache.xml.security.keys.keyresolver.KeyResolverException;
 import org.apache.xml.security.keys.keyresolver.KeyResolverSpi;
 import org.apache.xml.security.keys.storage.StorageResolver;
 import org.apache.xml.security.parser.XMLParserException;
+import org.apache.xml.security.signature.Reference;
 import org.apache.xml.security.signature.XMLSignatureInput;
 import org.apache.xml.security.transforms.Transforms;
 import org.apache.xml.security.utils.Constants;
@@ -254,6 +255,11 @@ public class RetrievalMethodResolver extends KeyResolverSpi {
         Attr uri = rm.getURIAttr();
         // Apply the transforms
         Transforms transforms = rm.getTransforms();
+        if (secureValidation && transforms != null
+            && transforms.getLength() > Reference.MAXIMUM_TRANSFORM_COUNT) {
+            Object[] exArgs = { transforms.getLength(), Reference.MAXIMUM_TRANSFORM_COUNT };
+            throw new XMLSecurityException("KeyInfo.tooManyRetrievalMethodTransforms", exArgs);
+        }
         ResourceResolverContext resContext = new ResourceResolverContext(uri, baseURI, secureValidation);
         if (resContext.isURISafeToResolve()) {
             XMLSignatureInput resource = ResourceResolver.resolve(resContext);
