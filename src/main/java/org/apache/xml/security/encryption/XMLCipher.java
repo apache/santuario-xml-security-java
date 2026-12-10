@@ -1484,6 +1484,7 @@ public final class XMLCipher {
         } else if (params instanceof KeyEncapsulationParameters) {
             KeyEncapsulationParameters keyEncapsulationParameter = (KeyEncapsulationParameters) params;
             validateAndUpdateKeyEncapsulationParameterKeys(keyEncapsulationParameter);
+            validateKeyEncapsulationWrapKeyLength(keyEncapsulationParameter);
             // Encapsulate a shared secret to the recipient's KEM public key and derive the wrap key from it
             KeyUtils.KemEncapsulation kemResult = KeyUtils.kemEncapsulate(
                     keyEncapsulationParameter.getRecipientPublicKey(),
@@ -1596,6 +1597,31 @@ public final class XMLCipher {
         if (keyEncapsulationParameter.getRecipientPublicKey() == null) {
             // recipient's public key is mandatory for key encapsulation.
             throw new XMLEncryptionException("encryption.nokey");
+        }
+    }
+
+    /**
+     * The key derived from the KEM shared secret is the key-wrap key for the algorithm this XMLCipher
+     * was initialised with, which is written as DataEncapsulationMethod. That algorithm must be an
+     * AES-KeyWrap algorithm, and the key derivation must produce a key of its size: a recipient
+     * derives the key-wrap key at that size, and rejects a ghc:KeyLen that does not match it.
+     *
+     * @param keyEncapsulationParameter the key encapsulation parameters to check
+     * @throws XMLEncryptionException if this XMLCipher's algorithm is not AES-KeyWrap, or the key
+     *         derivation parameters are missing or derive a key of a different size
+     */
+    private void validateKeyEncapsulationWrapKeyLength(KeyEncapsulationParameters keyEncapsulationParameter)
+            throws XMLEncryptionException {
+        int wrapKeyBitLength = KeyUtils.getAESKeyBitSizeForWrapAlgorithm(algorithm);
+        KeyDerivationParameters keyDerivationParameter = keyEncapsulationParameter.getKeyDerivationParameter();
+        if (keyDerivationParameter == null) {
+            throw new XMLEncryptionException("KeyDerivation.MissingParameters");
+        }
+        if (keyDerivationParameter.getKeyBitLength() != wrapKeyBitLength) {
+            throw new XMLEncryptionException("empty",
+                "The key derivation key length of " + keyDerivationParameter.getKeyBitLength()
+                + " bits does not match the " + wrapKeyBitLength + " bit key of the key-wrap algorithm \""
+                + algorithm + "\"");
         }
     }
 
