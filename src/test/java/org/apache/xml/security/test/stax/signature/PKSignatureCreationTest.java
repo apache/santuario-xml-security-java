@@ -35,7 +35,7 @@ import org.apache.xml.security.stax.securityToken.SecurityTokenConstants;
 import org.apache.xml.security.test.dom.TestUtils;
 import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 
@@ -46,10 +46,12 @@ import static java.security.spec.MGF1ParameterSpec.SHA256;
  */
 class PKSignatureCreationTest extends AbstractSignatureCreationTest {
 
-    private static KeyPair rsaKeyPair, ecKeyPair;
+    // Fresh keys for every test: signing destroys the signing key afterwards where the key
+    // supports it (as BouncyCastle keys do), so a key cannot be shared between tests
+    private KeyPair rsaKeyPair, ecKeyPair;
 
-    @BeforeAll
-    public static void createKeys() throws Exception {
+    @BeforeEach
+    public void createKeys() throws Exception {
         KeyPairGenerator rsaKpg = KeyPairGenerator.getInstance("RSA");
         rsaKpg.initialize(2048);
         rsaKeyPair = rsaKpg.genKeyPair();

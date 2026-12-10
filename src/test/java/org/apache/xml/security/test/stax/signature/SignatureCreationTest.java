@@ -520,7 +520,9 @@ class SignatureCreationTest extends AbstractSignatureCreationTest {
 
         byte[] output1 = process("ie/baltimore/merlin-examples/merlin-xmlenc-five/plaintext.xml", properties, null);
 
-        // Now do second signature
+        // Now do second signature. Signing destroys the signing key afterwards where the key
+        // supports it (as BouncyCastle keys do), so load the key again
+        properties.setSignatureKey(keyStore.getKey("transmitter", TRANSMITTER_KS_PASSWORD.toCharArray()));
         ByteArrayInputStream sourceDocument = new ByteArrayInputStream(output1);
         OutboundXMLSec outboundXMLSec = XMLSec.getOutboundXMLSec(properties);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -1386,7 +1388,9 @@ class SignatureCreationTest extends AbstractSignatureCreationTest {
         // Second pass: sign the whole PurchaseOrder, enveloped
         XMLSecurityProperties outerProperties = new XMLSecurityProperties();
         outerProperties.setActions(actions);
-        outerProperties.setSignatureKey(key);
+        // Signing destroys the signing key afterwards where the key supports it (as BouncyCastle
+        // keys do), so load the key again
+        outerProperties.setSignatureKey(keyStore.getKey("transmitter", TRANSMITTER_KS_PASSWORD.toCharArray()));
         outerProperties.setSignatureCerts(new X509Certificate[]{cert});
         SecurePart securePart = new SecurePart(
             new QName("urn:example:po", "PurchaseOrder"),
