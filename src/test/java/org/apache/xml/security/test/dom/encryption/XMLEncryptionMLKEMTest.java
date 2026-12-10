@@ -530,6 +530,50 @@ class XMLEncryptionMLKEMTest {
         assertTrue(e.getMessage().contains("java.security.PrivateKey"), e.getMessage());
     }
 
+    /**
+     * When encrypting, the key derivation must produce a key of the size of the AES-KeyWrap algorithm
+     * the XMLCipher was initialised with: a recipient derives the key-wrap key at that size, so a
+     * different size would only produce a message nobody can decrypt.
+     */
+    @ParameterizedTest
+    @CsvSource({"128", "192", "512"})
+    void testMLKEMEncryptKeyDerivationLengthMustMatchKeyWrap(int keyBitLength) throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+        KeyGenerator kg = KeyGenerator.getInstance("AES");
+        kg.init(256);
+        HKDFParams kdfParams = HKDFParams.createBuilder(keyBitLength, XMLSignature.ALGO_ID_MAC_HMAC_SHA256).build();
+
+        XMLCipher keyCipher = XMLCipher.getInstance(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);
+        keyCipher.init(XMLCipher.WRAP_MODE, keyPairs.get("ML-KEM-768").getPublic());
+        XMLEncryptionException e = assertThrows(XMLEncryptionException.class,
+            () -> keyCipher.encryptKey(doc, kg.generateKey(),
+                new KeyEncapsulationParameters(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768, kdfParams), null));
+        assertTrue(e.getMessage().contains("does not match"), e.getMessage());
+    }
+
+    /**
+     * When encrypting, the key-wrap algorithm the XMLCipher was initialised with (written as
+     * DataEncapsulationMethod) must be an AES-KeyWrap algorithm, which is all a recipient accepts.
+     */
+    @Test
+    void testMLKEMEncryptRequiresAesKeyWrap() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+        KeyGenerator kg = KeyGenerator.getInstance("AES");
+        kg.init(256);
+        HKDFParams kdfParams = HKDFParams.createBuilder(192, XMLSignature.ALGO_ID_MAC_HMAC_SHA256).build();
+
+        XMLCipher keyCipher = XMLCipher.getInstance(XMLCipher.TRIPLEDES_KeyWrap);
+        keyCipher.init(XMLCipher.WRAP_MODE, keyPairs.get("ML-KEM-768").getPublic());
+        XMLEncryptionException e = assertThrows(XMLEncryptionException.class,
+            () -> keyCipher.encryptKey(doc, kg.generateKey(),
+                new KeyEncapsulationParameters(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768, kdfParams), null));
+        assertTrue(e.getMessage().contains("Unsupported KeyWrap Algorithm"), e.getMessage());
+    }
+
     /** Encrypts with an HKDF that carries explicit Salt and Info elements, so they exist to mutate. */
     private byte[] encryptToRecipientWithHkdfSaltAndInfo(PublicKey pubKey) throws Exception {
         int wrapKeyBitLength = KeyUtils.getAESKeyBitSizeForWrapAlgorithm(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);
