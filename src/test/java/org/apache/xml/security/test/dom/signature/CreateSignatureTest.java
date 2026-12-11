@@ -37,6 +37,7 @@ import javax.xml.xpath.XPathFactory;
 import org.apache.xml.security.algorithms.MessageDigestAlgorithm;
 import org.apache.xml.security.algorithms.SignatureAlgorithm;
 import org.apache.xml.security.c14n.Canonicalizer;
+import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.signature.ObjectContainer;
 import org.apache.xml.security.signature.SignatureProperties;
@@ -440,7 +441,7 @@ class CreateSignatureTest {
         try {
             new XMLSignature(sigElement, "");
             fail("Failure expected on an incorrect Signature element name");
-        } catch (XMLSignatureException ex) {
+        } catch (XMLSecurityException ex) {
             // expected
         }
     }
