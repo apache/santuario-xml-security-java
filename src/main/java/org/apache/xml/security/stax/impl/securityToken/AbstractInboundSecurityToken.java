@@ -18,6 +18,9 @@
  */
 package org.apache.xml.security.stax.impl.securityToken;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.Key;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -29,10 +32,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import javax.crypto.SecretKey;
 import javax.xml.namespace.QName;
 
+import org.apache.xml.security.exceptions.DERDecodingException;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.stax.ext.InboundSecurityContext;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
@@ -40,6 +45,7 @@ import org.apache.xml.security.stax.ext.stax.XMLSecEvent;
 import org.apache.xml.security.stax.securityEvent.AlgorithmSuiteSecurityEvent;
 import org.apache.xml.security.stax.securityToken.InboundSecurityToken;
 import org.apache.xml.security.stax.securityToken.SecurityTokenConstants;
+import org.apache.xml.security.utils.DERDecoderUtils;
 
 /**
  */
@@ -134,6 +140,20 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
     }
 
     /**
+     * The parameter set names of the algorithm OIDs of the keys that the AlgorithmSuiteSecurityEvent
+     * reports by parameter set, for keys whose algorithm name is just the family.
+     */
+    private static final Map<String, String> PARAMETER_SETS_BY_OID = Map.of(
+            "2.16.840.1.101.3.4.4.1", "ML-KEM-512",
+            "2.16.840.1.101.3.4.4.2", "ML-KEM-768",
+            "2.16.840.1.101.3.4.4.3", "ML-KEM-1024",
+            "2.16.840.1.101.3.4.3.17", "ML-DSA-44",
+            "2.16.840.1.101.3.4.3.18", "ML-DSA-65",
+            "2.16.840.1.101.3.4.3.19", "ML-DSA-87",
+            "1.3.101.112", "Ed25519",
+            "1.3.101.113", "Ed448");
+
+    /**
      * The key length of an ML-KEM (FIPS 203) key, as the number of its parameter set: 512, 768 or 1024
      * for ML-KEM-512, ML-KEM-768 and ML-KEM-1024. The parameter set is the key's algorithm name
      * (e.g. BouncyCastle) or, when the algorithm is just "ML-KEM" (the JDK), its NamedParameterSpec.
@@ -206,22 +226,67 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
     /**
      * The upper-case parameter set name of a key: its algorithm name (e.g. BouncyCastle's "ML-KEM-768"),
      * or, when the algorithm is just the family (e.g. the JDK's "ML-KEM"), the name of the
-     * NamedParameterSpec that the getParams() method of the given key interface returns.
+     * NamedParameterSpec that the getParams() method of the given key interface returns. Where that
+     * method does not exist, e.g. an ML-DSA provider backported to a JDK before 22, the name is taken
+     * from the algorithm OID in the key's encoding.
      *
      * @return the parameter set name, or null if it cannot be determined
      */
     private static String parameterSetName(Key key, String family, String keyInterface) {
         String name = key.getAlgorithm();
         if (family.equalsIgnoreCase(name)) {
+            name = null;
             try {
                 Class<?> keyClass = Class.forName(keyInterface);
                 Object params = keyClass.isInstance(key) ? keyClass.getMethod("getParams").invoke(key) : null;
-                name = params instanceof NamedParameterSpec ? ((NamedParameterSpec) params).getName() : null;
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return null;
+                if (params instanceof NamedParameterSpec) {
+                    name = ((NamedParameterSpec) params).getName();
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) { //NOPMD
+                // No getParams(): use the encoding below
+            }
+            if (name == null) {
+                name = PARAMETER_SETS_BY_OID.get(algorithmOID(key));
             }
         }
         return name == null ? null : name.toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * The algorithm OID of an X.509 (SubjectPublicKeyInfo) or PKCS#8 (PrivateKeyInfo) encoded key.
+     *
+     * @return the OID, or null if the key has no such encoding
+     */
+    private static String algorithmOID(Key key) {
+        String format = key.getFormat();
+        boolean pkcs8 = "PKCS#8".equalsIgnoreCase(format);
+        if (!pkcs8 && !"X.509".equalsIgnoreCase(format)) {
+            return null;
+        }
+        byte[] encoded = key.getEncoded();
+        if (encoded == null) {
+            return null;
+        }
+        try (InputStream inputStream = new ByteArrayInputStream(encoded)) {
+            if (inputStream.read() != DERDecoderUtils.TYPE_SEQUENCE) {
+                return null;
+            }
+            DERDecoderUtils.readLength(inputStream);
+            if (pkcs8) {
+                // skip the version INTEGER
+                if (inputStream.read() != 0x02) {
+                    return null;
+                }
+                inputStream.readNBytes(DERDecoderUtils.readLength(inputStream));
+            }
+            if (inputStream.read() != DERDecoderUtils.TYPE_SEQUENCE) {
+                return null;
+            }
+            DERDecoderUtils.readLength(inputStream);
+            return DERDecoderUtils.decodeOID(DERDecoderUtils.readObjectIdentifier(inputStream));
+        } catch (DERDecodingException | IOException | RuntimeException e) { //NOPMD
+            return null;
+        }
     }
 
     /**

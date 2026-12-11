@@ -24,6 +24,7 @@ import java.io.InputStream;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
+import java.security.Security;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -274,6 +275,8 @@ class StaxMLDSAKeyValueInboundTest extends AbstractSignatureCreationTest {
     })
     void testInboundReportsEdDSAKeyLength(String sigAlgorithm, String jcaAlgorithm, int keyLength)
         throws Exception {
+        Assumptions.assumeTrue(Security.getProviders("KeyPairGenerator." + jcaAlgorithm) != null,
+            jcaAlgorithm + " requires JDK 15+ or BouncyCastle");
         KeyPair kp = KeyPairGenerator.getInstance(jcaAlgorithm).generateKeyPair();
         byte[] signed = signWithKeyValue(sigAlgorithm, kp);
 
