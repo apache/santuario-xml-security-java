@@ -124,6 +124,19 @@ class XMLSignatureMalformedInputTest {
         assertThrows(XMLSignatureException.class, () -> newSignature(doc));
     }
 
+    @Test
+    void testXPointerWithoutQuotedId() throws Exception {
+        for (String uri : new String[] {"#xpointer(id())", "#xpointer(id('))", "#xpointer(id(\"))"}) {
+            Document doc = signedDocument(false);
+            Element reference = (Element) doc.getElementsByTagNameNS(DS, "Reference").item(0);
+            reference.setAttributeNS(null, "URI", uri);
+            remac(doc);
+            assertThrows(XMLSignatureException.class, () -> verify(doc));
+            Element signedInfo = (Element) doc.getElementsByTagNameNS(DS, "SignedInfo").item(0);
+            assertThrows(XMLSignatureException.class, () -> new SignedInfo(signedInfo, "", true).verify());
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** HMAC-SHA256 signature over #d, through either exclusive c14n or the base64 transform. */

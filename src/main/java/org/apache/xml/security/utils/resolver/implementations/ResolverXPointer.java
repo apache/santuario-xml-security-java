@@ -129,8 +129,9 @@ public class ResolverXPointer extends ResourceResolverSpi {
             String idPlusDelim = uri.substring(XP_LENGTH, uri.length() - 2);
 
             int idLen = idPlusDelim.length() -1;
-            if (idPlusDelim.charAt(0) == '"' && idPlusDelim.charAt(idLen) == '"'
-                || idPlusDelim.charAt(0) == '\'' && idPlusDelim.charAt(idLen) == '\'') {
+            // The id needs an opening and a closing quote, so at least two characters
+            if (idLen > 0 && (idPlusDelim.charAt(0) == '"' && idPlusDelim.charAt(idLen) == '"'
+                || idPlusDelim.charAt(0) == '\'' && idPlusDelim.charAt(idLen) == '\'')) {
                 LOG.log(Level.DEBUG, "Id = {0}", idPlusDelim.substring(1, idLen));
                 return true;
             }
@@ -150,8 +151,9 @@ public class ResolverXPointer extends ResourceResolverSpi {
             String idPlusDelim = uri.substring(XP_LENGTH, uri.length() - 2);
 
             int idLen = idPlusDelim.length() -1;
-            if (idPlusDelim.charAt(0) == '"' && idPlusDelim.charAt(idLen) == '"'
-                || idPlusDelim.charAt(0) == '\'' && idPlusDelim.charAt(idLen) == '\'') {
+            // The id needs an opening and a closing quote, so at least two characters
+            if (idLen > 0 && (idPlusDelim.charAt(0) == '"' && idPlusDelim.charAt(idLen) == '"'
+                || idPlusDelim.charAt(0) == '\'' && idPlusDelim.charAt(idLen) == '\'')) {
                 return idPlusDelim.substring(1, idLen);
             }
         }
