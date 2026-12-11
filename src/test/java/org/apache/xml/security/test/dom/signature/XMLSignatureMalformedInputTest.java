@@ -29,6 +29,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.apache.xml.security.algorithms.MessageDigestAlgorithm;
 import org.apache.xml.security.c14n.Canonicalizer;
+import org.apache.xml.security.signature.SignedInfo;
 import org.apache.xml.security.signature.XMLSignature;
 import org.apache.xml.security.signature.XMLSignatureException;
 import org.apache.xml.security.transforms.Transforms;
@@ -108,6 +109,9 @@ class XMLSignatureMalformedInputTest {
         digestMethod.setAttributeNS(null, "Algorithm", "");
         remac(doc);
         assertThrows(XMLSignatureException.class, () -> verify(doc));
+        // Also when the references are verified directly, without the XMLSignature wrapper
+        Element signedInfo = (Element) doc.getElementsByTagNameNS(DS, "SignedInfo").item(0);
+        assertThrows(XMLSignatureException.class, () -> new SignedInfo(signedInfo, "", true).verify());
     }
 
     // ---------------------------------------------------------------- helpers
