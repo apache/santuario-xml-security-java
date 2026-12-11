@@ -23,6 +23,7 @@ import java.io.File;
 
 import org.apache.xml.security.signature.Manifest;
 import org.apache.xml.security.signature.MissingResourceFailureException;
+import org.apache.xml.security.signature.SignedInfo;
 import org.apache.xml.security.test.dom.interop.InteropTestBase;
 import org.apache.xml.security.utils.Constants;
 import org.apache.xml.security.utils.XMLUtils;
@@ -67,7 +68,7 @@ public class ForbiddenReferenceTest extends InteropTestBase {
 
         Element manifestElement = (Element) doc
             .getElementsByTagNameNS(Constants.SignatureSpecNS, Constants._TAG_SIGNEDINFO).item(0);
-        Manifest manifest = new Manifest(manifestElement, f.toURI().toURL().toString(), true);
+        Manifest manifest = new SignedInfo(manifestElement, f.toURI().toURL().toString(), true);
         return manifest.verifyReferences();
     }
 

@@ -243,10 +243,10 @@ public abstract class ElementProxy {
         String actualLocalName = getElement().getLocalName();
         String actualNamespaceUri = getElement().getNamespaceURI();
 
-        if(!expectedNamespaceUri.equals(actualNamespaceUri)
-            && !expectedLocalName.equals(actualLocalName)) {
-            Object[] exArgs = { actualNamespaceUri + ":" + actualLocalName,
-                                expectedNamespaceUri + ":" + expectedLocalName};
+        if (!expectedNamespaceUri.equals(actualNamespaceUri)
+            || !expectedLocalName.equals(actualLocalName)) {
+            Object[] exArgs = { expectedNamespaceUri + ":" + expectedLocalName,
+                                actualNamespaceUri + ":" + actualLocalName };
             throw new XMLSecurityException("xml.WrongElement", exArgs);
         }
     }

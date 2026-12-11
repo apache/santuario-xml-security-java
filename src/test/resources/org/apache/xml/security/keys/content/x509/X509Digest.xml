@@ -1,4 +1,4 @@
-<ds:Keyinfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+<ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
 
   <ds:X509Data xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
 
@@ -8,4 +8,4 @@
 
   </ds:X509Data>
 
-</ds:Keyinfo>
+</ds:KeyInfo>
