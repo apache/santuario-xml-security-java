@@ -108,7 +108,8 @@ public class PrivateKeyResolver extends KeyResolverSpi {
             if (privKey != null) {
                 return privKey;
             }
-        } else if (XMLUtils.elementIsInSignatureSpace(element, Constants._TAG_KEYNAME)) {
+        } else if (XMLUtils.elementIsInSignatureSpace(element, Constants._TAG_KEYNAME)
+            && element.getFirstChild() != null && element.getFirstChild().getNodeValue() != null) {
             LOG.log(Level.DEBUG, "Can I resolve KeyName?");
             String keyName = element.getFirstChild().getNodeValue();
 

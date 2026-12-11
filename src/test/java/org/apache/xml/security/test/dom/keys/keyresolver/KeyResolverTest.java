@@ -57,6 +57,7 @@ import org.apache.xml.security.keys.storage.StorageResolver;
 import org.apache.xml.security.keys.storage.implementations.KeyStoreResolver;
 import org.apache.xml.security.test.dom.TestUtils;
 import org.apache.xml.security.utils.Constants;
+import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -181,6 +182,53 @@ class KeyResolverTest {
         ki.addKeyName(des3KeyName);
         ki.registerInternalKeyResolver(new SingleKeyResolver(des3KeyName, secretKey));
         assertEquals(secretKey, ki.getSecretKey());
+    }
+
+    /**
+     * An empty KeyName is skipped by the KeyName resolvers, so a later KeyName can still be resolved.
+     */
+    @Test
+    void testEmptyKeyNameIsSkipped() throws Exception {
+        if ("IBM Corporation".equals(System.getProperty("java.vendor"))) {
+            return;
+        }
+
+        char[] pwd = "secret".toCharArray();
+        KeyStore ks = KeyStore.getInstance("JCEKS");
+        try (FileInputStream fis = new FileInputStream(resolveFile("src/test/resources/test.jceks"))) {
+            ks.load(fis, pwd);
+        }
+        PublicKey publicKey = ks.getCertificate("rsakey").getPublicKey();
+        PrivateKey privateKey = (PrivateKey) ks.getKey("rsakey", pwd);
+        SecretKey secretKey = (SecretKey) ks.getKey("des3key", pwd);
+        Document doc = TestUtils.newDocument();
+
+        KeyInfo ki = keyInfoWithEmptyKeyName(doc, "rsakey");
+        ki.registerInternalKeyResolver(new PrivateKeyResolver(ks, pwd));
+        assertEquals(privateKey, ki.getPrivateKey());
+
+        ki = keyInfoWithEmptyKeyName(doc, "des3key");
+        ki.registerInternalKeyResolver(new SecretKeyResolver(ks, pwd));
+        assertEquals(secretKey, ki.getSecretKey());
+
+        ki = keyInfoWithEmptyKeyName(doc, "rsakey");
+        ki.registerInternalKeyResolver(new SingleKeyResolver("rsakey", publicKey));
+        assertEquals(publicKey, ki.getPublicKey());
+
+        ki = keyInfoWithEmptyKeyName(doc, "rsakey");
+        ki.registerInternalKeyResolver(new SingleKeyResolver("rsakey", privateKey));
+        assertEquals(privateKey, ki.getPrivateKey());
+
+        ki = keyInfoWithEmptyKeyName(doc, "des3key");
+        ki.registerInternalKeyResolver(new SingleKeyResolver("des3key", secretKey));
+        assertEquals(secretKey, ki.getSecretKey());
+    }
+
+    private static KeyInfo keyInfoWithEmptyKeyName(Document doc, String keyName) throws Exception {
+        KeyInfo ki = new KeyInfo(doc);
+        ki.getElement().appendChild(XMLUtils.createElementInSignatureSpace(doc, Constants._TAG_KEYNAME));
+        ki.addKeyName(keyName);
+        return ki;
     }
 
     /**
