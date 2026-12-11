@@ -30,6 +30,7 @@ import org.apache.xml.security.keys.storage.StorageResolver;
 import org.apache.xml.security.utils.Constants;
 import org.apache.xml.security.utils.XMLUtils;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 
 /**
  * Resolves a single Key based on the KeyName.
@@ -89,7 +90,8 @@ public class SingleKeyResolver extends KeyResolverSpi {
         Element element, String baseURI, StorageResolver storage, boolean secureValidation
     ) throws KeyResolverException {
         if (publicKey != null) {
-            String name = element.getFirstChild().getNodeValue();
+            Node text = element.getFirstChild();
+            String name = text != null ? text.getNodeValue() : null;
             if (keyName.equals(name)) {
                 return publicKey;
             }
@@ -112,7 +114,8 @@ public class SingleKeyResolver extends KeyResolverSpi {
         Element element, String baseURI, StorageResolver storage, boolean secureValidation
     ) throws KeyResolverException {
         if (secretKey != null) {
-            String name = element.getFirstChild().getNodeValue();
+            Node text = element.getFirstChild();
+            String name = text != null ? text.getNodeValue() : null;
             if (keyName.equals(name)) {
                 return secretKey;
             }
@@ -128,7 +131,8 @@ public class SingleKeyResolver extends KeyResolverSpi {
     ) throws KeyResolverException {
 
         if (privateKey != null) {
-            String name = element.getFirstChild().getNodeValue();
+            Node text = element.getFirstChild();
+            String name = text != null ? text.getNodeValue() : null;
             if (keyName.equals(name)) {
                 return privateKey;
             }
