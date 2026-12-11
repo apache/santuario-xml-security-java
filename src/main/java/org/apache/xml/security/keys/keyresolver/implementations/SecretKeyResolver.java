@@ -34,6 +34,7 @@ import org.apache.xml.security.keys.storage.StorageResolver;
 import org.apache.xml.security.utils.Constants;
 import org.apache.xml.security.utils.XMLUtils;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 
 /**
  * Resolves a SecretKey within a KeyStore based on the KeyName.
@@ -83,8 +84,10 @@ public class SecretKeyResolver extends KeyResolverSpi
     ) throws KeyResolverException {
         LOG.log(Level.DEBUG, "Can I resolve {0}?", element.getTagName());
 
-        if (XMLUtils.elementIsInSignatureSpace(element, Constants._TAG_KEYNAME)) {
-            String keyName = element.getFirstChild().getNodeValue();
+        Node text = element.getFirstChild();
+        if (XMLUtils.elementIsInSignatureSpace(element, Constants._TAG_KEYNAME)
+            && text != null && text.getNodeValue() != null) {
+            String keyName = text.getNodeValue();
             try {
                 Key key = keyStore.getKey(keyName, password);
                 if (key instanceof SecretKey) {
