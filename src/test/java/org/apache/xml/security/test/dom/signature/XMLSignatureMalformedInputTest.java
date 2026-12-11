@@ -114,6 +114,16 @@ class XMLSignatureMalformedInputTest {
         assertThrows(XMLSignatureException.class, () -> new SignedInfo(signedInfo, "", true).verify());
     }
 
+    @Test
+    void testEmptyManifestInObject() throws Exception {
+        Document doc = signedDocument(false);
+        Element signature = (Element) doc.getElementsByTagNameNS(DS, "Signature").item(0);
+        Element object = doc.createElementNS(DS, "ds:Object");
+        object.appendChild(doc.createElementNS(DS, "ds:Manifest"));
+        signature.appendChild(object);
+        assertThrows(XMLSignatureException.class, () -> newSignature(doc));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** HMAC-SHA256 signature over #d, through either exclusive c14n or the base64 transform. */
