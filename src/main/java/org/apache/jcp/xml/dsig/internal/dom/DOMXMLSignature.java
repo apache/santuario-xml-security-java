@@ -60,6 +60,9 @@ import javax.xml.crypto.dsig.dom.DOMSignContext;
 import javax.xml.crypto.dsig.dom.DOMValidateContext;
 import javax.xml.crypto.dsig.keyinfo.KeyInfo;
 
+import org.apache.xml.security.algorithms.implementations.SignatureMLDSA;
+import org.apache.xml.security.utils.Constants;
+import org.apache.xml.security.utils.I18n;
 import org.apache.xml.security.utils.XMLUtils;
 import org.w3c.dom.Attr;
 import org.w3c.dom.Document;
@@ -278,6 +281,8 @@ public final class DOMXMLSignature extends DOMStructure
             return validationStatus;
         }
 
+        checkForUnsupportedSignatureContext(localSigElem);
+
         // validate the signature
         boolean sigValidity = sv.validate(vc);
         if (!sigValidity) {
@@ -339,6 +344,21 @@ public final class DOMXMLSignature extends DOMStructure
         return validationStatus;
     }
 
+    /**
+     * Rejects an ML-DSA signature that carries a {@code SignatureContext} element: see
+     * {@link SignatureMLDSA#getSignatureContext}. The element is only defined for ML-DSA, so
+     * signatures using any other algorithm are not inspected.
+     */
+    private void checkForUnsupportedSignatureContext(Element sigElem)
+        throws XMLSignatureException
+    {
+        if (sigElem != null && SignatureMLDSA.isMLDSA(si.getSignatureMethod().getAlgorithm())
+            && SignatureMLDSA.getSignatureContext(sigElem) != null) {
+            throw new XMLSignatureException(I18n.translate("signature.SignatureContextUnsupported",
+                new Object[] {Constants.XML_DSIG_NS_MORE_26_08 + Constants._TAG_SIGNATURECONTEXT}));
+        }
+    }
+
     @Override
     public void sign(XMLSignContext signContext)
         throws MarshalException, XMLSignatureException
@@ -349,6 +369,8 @@ public final class DOMXMLSignature extends DOMStructure
         DOMSignContext context = (DOMSignContext)signContext;
         marshal(context.getParent(), context.getNextSibling(),
                 DOMUtils.getSignaturePrefix(context), context);
+
+        checkForUnsupportedSignatureContext(sigElem);
 
         // generate references and signature value
         List<Reference> allReferences = new ArrayList<>();

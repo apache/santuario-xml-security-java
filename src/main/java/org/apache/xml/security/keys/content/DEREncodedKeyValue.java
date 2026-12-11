@@ -21,6 +21,8 @@ package org.apache.xml.security.keys.content;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
@@ -42,11 +44,14 @@ import org.w3c.dom.Element;
  */
 public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyInfoContent {
 
+    private static final Logger LOG = System.getLogger(DEREncodedKeyValue.class.getName());
+
     /** JCA algorithm key types supported by this implementation. */
     private static final String[] supportedKeyTypes = { "RSA", "DSA", "EC",
             "DiffieHellman", "DH", "XDH", "X25519", "X448",
             "EdDSA", "Ed25519", "Ed448",
             "ML-KEM-512", "ML-KEM-768", "ML-KEM-1024",
+            "ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
             "RSASSA-PSS"};
 
     /**
@@ -55,17 +60,20 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
      * KeyFactory, for one, does not check the OID, and decodes for example an X448 key whose bytes
      * start with a DER INTEGER as a DSA key.
      */
-    private static final Map<String, String[]> KEY_TYPES_BY_OID = Map.of(
-            "1.2.840.113549.1.1.1", new String[] {"RSA"},
-            "1.2.840.113549.1.1.10", new String[] {"RSASSA-PSS"},
-            "1.2.840.10040.4.1", new String[] {"DSA"},
-            "1.2.840.10045.2.1", new String[] {"EC"},
-            "1.2.840.113549.1.3.1", new String[] {"DiffieHellman", "DH"},
-            "1.2.840.10046.2.1", new String[] {"DiffieHellman", "DH"},
-            "1.3.101.110", new String[] {"X25519", "XDH"},
-            "1.3.101.111", new String[] {"X448", "XDH"},
-            "1.3.101.112", new String[] {"Ed25519", "EdDSA"},
-            "1.3.101.113", new String[] {"Ed448", "EdDSA"});
+    private static final Map<String, String[]> KEY_TYPES_BY_OID = Map.ofEntries(
+            Map.entry("1.2.840.113549.1.1.1", new String[] {"RSA"}),
+            Map.entry("1.2.840.113549.1.1.10", new String[] {"RSASSA-PSS"}),
+            Map.entry("1.2.840.10040.4.1", new String[] {"DSA"}),
+            Map.entry("1.2.840.10045.2.1", new String[] {"EC"}),
+            Map.entry("1.2.840.113549.1.3.1", new String[] {"DiffieHellman", "DH"}),
+            Map.entry("1.2.840.10046.2.1", new String[] {"DiffieHellman", "DH"}),
+            Map.entry("1.3.101.110", new String[] {"X25519", "XDH"}),
+            Map.entry("1.3.101.111", new String[] {"X448", "XDH"}),
+            Map.entry("1.3.101.112", new String[] {"Ed25519", "EdDSA"}),
+            Map.entry("1.3.101.113", new String[] {"Ed448", "EdDSA"}),
+            Map.entry("2.16.840.1.101.3.4.3.17", new String[] {"ML-DSA-44", "ML-DSA"}),
+            Map.entry("2.16.840.1.101.3.4.3.18", new String[] {"ML-DSA-65", "ML-DSA"}),
+            Map.entry("2.16.840.1.101.3.4.3.19", new String[] {"ML-DSA-87", "ML-DSA"}));
 
     /**
      * Constructor DEREncodedKeyValue
@@ -134,8 +142,17 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
      * @throws XMLSecurityException
      */
     public PublicKey getPublicKey() throws XMLSecurityException {
-        byte[] encodedKey = getBytesFromTextChild();
+        return decodePublicKey(getBytesFromTextChild());
+    }
 
+    /**
+     * Decodes the DER-encoded SubjectPublicKeyInfo of a {@code dsig11:DEREncodedKeyValue}.
+     *
+     * @param encodedKey the DER encoding of the public key
+     * @return the public key
+     * @throws XMLSecurityException if no supported key type can decode it
+     */
+    public static PublicKey decodePublicKey(byte[] encodedKey) throws XMLSecurityException {
         // Decode the key with the key type its algorithm OID names, if known. Otherwise iterate
         // over the supported key types until one produces a public key.
         String algorithmOID = getAlgorithmOID(encodedKey);
@@ -151,8 +168,12 @@ public class DEREncodedKeyValue extends Signature11ElementProxy implements KeyIn
                 if (publicKey != null) {
                     return publicKey;
                 }
-            } catch (NoSuchAlgorithmException | InvalidKeySpecException e) { //NOPMD
-                // Do nothing, try the next type
+            } catch (NoSuchAlgorithmException | InvalidKeySpecException | RuntimeException e) {
+                LOG.log(Level.DEBUG, () -> "Unable to decode DEREncodedKeyValue as key type " + keyType, e);
+                // Try the next type. Some providers (e.g. BouncyCastle's XDH/EdDSA
+                // KeyFactorySpi) throw an unchecked exception such as ArrayIndexOutOfBoundsException
+                // instead of InvalidKeySpecException for malformed or short input, which must not
+                // propagate since the encoded key here could be untrusted.
             }
         }
         throw new XMLSecurityException("DEREncodedKeyValue.UnsupportedEncodedKey");

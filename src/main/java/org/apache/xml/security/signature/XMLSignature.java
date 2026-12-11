@@ -34,6 +34,7 @@ import java.util.Objects;
 import javax.crypto.SecretKey;
 
 import org.apache.xml.security.algorithms.SignatureAlgorithm;
+import org.apache.xml.security.algorithms.implementations.SignatureMLDSA;
 import org.apache.xml.security.c14n.Canonicalizer;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.extension.SignatureProcessor;
@@ -210,6 +211,18 @@ public final class XMLSignature extends SignatureElementProxy {
     /**Signature - EDDSA ED448 */
     public static final String ALGO_ID_SIGNATURE_EDDSA_ED448 =
             "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed448";
+
+    /**Signature - ML-DSA-44 (FIPS 204, URI per draft-eastlake-rfc9231bis-xmlsec-uris-09 section 3.3.15; see SANTUARIO-634) */
+    public static final String ALGO_ID_SIGNATURE_MLDSA_44 =
+            "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44";
+
+    /**Signature - ML-DSA-65 (FIPS 204, URI per draft-eastlake-rfc9231bis-xmlsec-uris-09 section 3.3.15; see SANTUARIO-634) */
+    public static final String ALGO_ID_SIGNATURE_MLDSA_65 =
+            "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65";
+
+    /**Signature - ML-DSA-87 (FIPS 204, URI per draft-eastlake-rfc9231bis-xmlsec-uris-09 section 3.3.15; see SANTUARIO-634) */
+    public static final String ALGO_ID_SIGNATURE_MLDSA_87 =
+            "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87";
 
 
     /**Signature - SHA3-224withECDSA */
@@ -862,6 +875,7 @@ public final class XMLSignature extends SignatureElementProxy {
             );
         }
 
+        checkForUnsupportedSignatureContext();
 
         // snapshot the lists so that concurrent registration during sign() cannot
         // cause ConcurrentModificationException or skip newly added processors
@@ -899,6 +913,22 @@ public final class XMLSignature extends SignatureElementProxy {
         // invoke post-processors after the signature value has been set
         for (SignatureProcessor processor : postSnapshot) {
             processor.processSignature(this);
+        }
+    }
+
+    /**
+     * Rejects an ML-DSA signature that carries a {@code SignatureContext} element: see
+     * {@link SignatureMLDSA#getSignatureContext}. The element is only defined for ML-DSA, so
+     * signatures using any other algorithm are not inspected.
+     *
+     * @throws XMLSignatureException if a {@code SignatureContext} element is present
+     */
+    private void checkForUnsupportedSignatureContext() throws XMLSignatureException {
+        Element signatureElement = getElement();
+        if (signatureElement != null && SignatureMLDSA.isMLDSA(signedInfo.getSignatureMethodURI())
+            && SignatureMLDSA.getSignatureContext(signatureElement) != null) {
+            throw new XMLSignatureException("signature.SignatureContextUnsupported",
+                new Object[] {Constants.XML_DSIG_NS_MORE_26_08 + Constants._TAG_SIGNATURECONTEXT});
         }
     }
 
@@ -956,6 +986,8 @@ public final class XMLSignature extends SignatureElementProxy {
         // SignedInfo.
         // If followManifestsDuringValidation is true it will do the same for
         // References inside a Manifest.
+        checkForUnsupportedSignatureContext();
+
         try {
             SignedInfo si = this.getSignedInfo();
             //create a SignatureAlgorithms from the SignatureMethod inside

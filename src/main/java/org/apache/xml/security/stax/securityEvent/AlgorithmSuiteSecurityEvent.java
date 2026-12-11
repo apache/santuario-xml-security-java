@@ -37,6 +37,15 @@ public class AlgorithmSuiteSecurityEvent extends SecurityEvent {
         super(SecurityEventConstants.AlgorithmSuite);
     }
 
+    /**
+     * The length of the key in bits: the modulus length for RSA and DSA keys, the order length for EC
+     * keys, the key size for secret keys and 255 or 448 for EdDSA keys. Post-quantum keys have no
+     * comparable key length and report their parameter set instead: 512, 768 or 1024 for ML-KEM keys
+     * and 44, 65 or 87 for ML-DSA keys. A listener that enforces a minimum asymmetric key length must
+     * therefore handle ML-DSA and ML-KEM keys separately, e.g. by the algorithm URI, or it rejects them.
+     *
+     * @return the key length
+     */
     public int getKeyLength() {
         return keyLength;
     }

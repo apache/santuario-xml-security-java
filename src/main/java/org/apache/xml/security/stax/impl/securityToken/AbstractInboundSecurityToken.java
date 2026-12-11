@@ -18,6 +18,9 @@
  */
 package org.apache.xml.security.stax.impl.securityToken;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.Key;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -29,10 +32,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import javax.crypto.SecretKey;
 import javax.xml.namespace.QName;
 
+import org.apache.xml.security.exceptions.DERDecodingException;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.stax.ext.InboundSecurityContext;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
@@ -40,6 +45,7 @@ import org.apache.xml.security.stax.ext.stax.XMLSecEvent;
 import org.apache.xml.security.stax.securityEvent.AlgorithmSuiteSecurityEvent;
 import org.apache.xml.security.stax.securityToken.InboundSecurityToken;
 import org.apache.xml.security.stax.securityToken.SecurityTokenConstants;
+import org.apache.xml.security.utils.DERDecoderUtils;
 
 /**
  */
@@ -134,6 +140,20 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
     }
 
     /**
+     * The parameter set names of the algorithm OIDs of the keys that the AlgorithmSuiteSecurityEvent
+     * reports by parameter set, for keys whose algorithm name is just the family.
+     */
+    private static final Map<String, String> PARAMETER_SETS_BY_OID = Map.of(
+            "2.16.840.1.101.3.4.4.1", "ML-KEM-512",
+            "2.16.840.1.101.3.4.4.2", "ML-KEM-768",
+            "2.16.840.1.101.3.4.4.3", "ML-KEM-1024",
+            "2.16.840.1.101.3.4.3.17", "ML-DSA-44",
+            "2.16.840.1.101.3.4.3.18", "ML-DSA-65",
+            "2.16.840.1.101.3.4.3.19", "ML-DSA-87",
+            "1.3.101.112", "Ed25519",
+            "1.3.101.113", "Ed448");
+
+    /**
      * The key length of an ML-KEM (FIPS 203) key, as the number of its parameter set: 512, 768 or 1024
      * for ML-KEM-512, ML-KEM-768 and ML-KEM-1024. The parameter set is the key's algorithm name
      * (e.g. BouncyCastle) or, when the algorithm is just "ML-KEM" (the JDK), its NamedParameterSpec.
@@ -141,22 +161,12 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
      * @return the parameter set number, or -1 if the key is not an ML-KEM key
      */
     private static int mlKemKeyLength(Key key) {
-        String name = key.getAlgorithm();
-        if ("ML-KEM".equalsIgnoreCase(name)) {
-            try {
-                // AsymmetricKey#getParams(), Java 22+
-                Object params = Class.forName("java.security.AsymmetricKey").getMethod("getParams").invoke(key);
-                if (params instanceof NamedParameterSpec) {
-                    name = ((NamedParameterSpec) params).getName();
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return -1;
-            }
-        }
+        // AsymmetricKey#getParams(), Java 22+
+        String name = parameterSetName(key, "ML-KEM", "java.security.AsymmetricKey");
         if (name == null) {
             return -1;
         }
-        switch (name.toUpperCase(Locale.ROOT)) {
+        switch (name) {
             case "ML-KEM-512":
                 return 512;
             case "ML-KEM-768":
@@ -165,6 +175,117 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
                 return 1024;
             default:
                 return -1;
+        }
+    }
+
+    /**
+     * The key length of an ML-DSA (FIPS 204) key, as the number of its parameter set: 44, 65 or 87
+     * for ML-DSA-44, ML-DSA-65 and ML-DSA-87, as for ML-KEM keys.
+     *
+     * @return the parameter set number, or -1 if the key is not an ML-DSA key
+     */
+    private static int mlDsaKeyLength(Key key) {
+        // AsymmetricKey#getParams(), Java 22+
+        String name = parameterSetName(key, "ML-DSA", "java.security.AsymmetricKey");
+        if (name == null) {
+            return -1;
+        }
+        switch (name) {
+            case "ML-DSA-44":
+                return 44;
+            case "ML-DSA-65":
+                return 65;
+            case "ML-DSA-87":
+                return 87;
+            default:
+                return -1;
+        }
+    }
+
+    /**
+     * The key length of an EdDSA key, as the JDK reports it: 255 for Ed25519 and 448 for Ed448.
+     *
+     * @return the key length, or -1 if the key is not an EdDSA key
+     */
+    private static int edDsaKeyLength(Key key) {
+        // EdECKey#getParams(), Java 15+
+        String name = parameterSetName(key, "EdDSA", "java.security.interfaces.EdECKey");
+        if (name == null) {
+            return -1;
+        }
+        switch (name) {
+            case "ED25519":
+                return 255;
+            case "ED448":
+                return 448;
+            default:
+                return -1;
+        }
+    }
+
+    /**
+     * The upper-case parameter set name of a key: its algorithm name (e.g. BouncyCastle's "ML-KEM-768"),
+     * or, when the algorithm is just the family (e.g. the JDK's "ML-KEM"), the name of the
+     * NamedParameterSpec that the getParams() method of the given key interface returns. Where that
+     * method does not exist, e.g. an ML-DSA provider backported to a JDK before 22, the name is taken
+     * from the algorithm OID in the key's encoding.
+     *
+     * @return the parameter set name, or null if it cannot be determined
+     */
+    private static String parameterSetName(Key key, String family, String keyInterface) {
+        String name = key.getAlgorithm();
+        if (family.equalsIgnoreCase(name)) {
+            name = null;
+            try {
+                Class<?> keyClass = Class.forName(keyInterface);
+                Object params = keyClass.isInstance(key) ? keyClass.getMethod("getParams").invoke(key) : null;
+                if (params instanceof NamedParameterSpec) {
+                    name = ((NamedParameterSpec) params).getName();
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) { //NOPMD
+                // No getParams(): use the encoding below
+            }
+            if (name == null) {
+                name = PARAMETER_SETS_BY_OID.get(algorithmOID(key));
+            }
+        }
+        return name == null ? null : name.toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * The algorithm OID of an X.509 (SubjectPublicKeyInfo) or PKCS#8 (PrivateKeyInfo) encoded key.
+     *
+     * @return the OID, or null if the key has no such encoding
+     */
+    private static String algorithmOID(Key key) {
+        String format = key.getFormat();
+        boolean pkcs8 = "PKCS#8".equalsIgnoreCase(format);
+        if (!pkcs8 && !"X.509".equalsIgnoreCase(format)) {
+            return null;
+        }
+        byte[] encoded = key.getEncoded();
+        if (encoded == null) {
+            return null;
+        }
+        try (InputStream inputStream = new ByteArrayInputStream(encoded)) {
+            if (inputStream.read() != DERDecoderUtils.TYPE_SEQUENCE) {
+                return null;
+            }
+            DERDecoderUtils.readLength(inputStream);
+            if (pkcs8) {
+                // skip the version INTEGER
+                if (inputStream.read() != 0x02) {
+                    return null;
+                }
+                inputStream.readNBytes(DERDecoderUtils.readLength(inputStream));
+            }
+            if (inputStream.read() != DERDecoderUtils.TYPE_SEQUENCE) {
+                return null;
+            }
+            DERDecoderUtils.readLength(inputStream);
+            return DERDecoderUtils.decodeOID(DERDecoderUtils.readObjectIdentifier(inputStream));
+        } catch (DERDecodingException | IOException | RuntimeException e) { //NOPMD
+            return null;
         }
     }
 
@@ -262,6 +383,11 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
                     algorithmSuiteSecurityEvent.setKeyLength(((DSAKey) publicKey).getParams().getP().bitLength());
                 } else if (publicKey instanceof ECKey) {
                     algorithmSuiteSecurityEvent.setKeyLength(((ECKey) publicKey).getParams().getOrder().bitLength());
+                } else if (mlDsaKeyLength(publicKey) > 0) {
+                    // ML-DSA (FIPS 204) has no classical key size: report its parameter set
+                    algorithmSuiteSecurityEvent.setKeyLength(mlDsaKeyLength(publicKey));
+                } else if (edDsaKeyLength(publicKey) > 0) {
+                    algorithmSuiteSecurityEvent.setKeyLength(edDsaKeyLength(publicKey));
                 } else {
                     throw new XMLSecurityException("java.security.UnknownKeyType",
                                                    new Object[] {publicKey.getClass().getName()});

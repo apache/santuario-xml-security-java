@@ -42,12 +42,16 @@ public class PKISignatureAlgorithm implements SignatureAlgorithm {
 
     private final String jceName;
     private final Signature signature;
+    /** The key algorithm of a "<digest>with<key algorithm>" JCE name, e.g. ECDSA, or null for e.g. ML-DSA-65 */
+    private final String keyAlgorithm;
 
     /** Length for each integer in signature */
     private int signIntLen = -1;
 
     public PKISignatureAlgorithm(String jceName, String jceProvider) throws NoSuchProviderException, NoSuchAlgorithmException {
         this.jceName = jceName;
+        int with = jceName.indexOf("with");
+        this.keyAlgorithm = with < 0 ? null : jceName.substring(with + "with".length());
         if (jceProvider != null) {
             signature = Signature.getInstance(this.jceName, jceProvider);
         } else {
@@ -127,9 +131,9 @@ public class PKISignatureAlgorithm implements SignatureAlgorithm {
     public byte[] engineSign() throws XMLSecurityException {
         try {
             byte[] jcebytes = signature.sign();
-            if (this.jceName.contains("ECDSA")) {
+            if ("ECDSA".equals(keyAlgorithm)) {
                 return ECDSAUtils.convertASN1toXMLDSIG(jcebytes, signIntLen);
-            } else if (this.jceName.contains("DSA")) {
+            } else if ("DSA".equals(keyAlgorithm)) {
                 return JavaUtils.convertDsaASN1toXMLDSIG(jcebytes, 20);
             }
             return jcebytes;
@@ -154,9 +158,9 @@ public class PKISignatureAlgorithm implements SignatureAlgorithm {
     public boolean engineVerify(byte[] signature) throws XMLSecurityException {
         try {
             byte[] jcebytes = signature;
-            if (this.jceName.contains("ECDSA")) {
+            if ("ECDSA".equals(keyAlgorithm)) {
                 jcebytes = ECDSAUtils.convertXMLDSIGtoASN1(jcebytes);
-            } else if (this.jceName.contains("DSA")) {
+            } else if ("DSA".equals(keyAlgorithm)) {
                 jcebytes = JavaUtils.convertDsaXMLDSIGtoASN1(jcebytes, 20);
             }
             return this.signature.verify(jcebytes);
