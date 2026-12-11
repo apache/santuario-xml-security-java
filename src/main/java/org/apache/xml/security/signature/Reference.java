@@ -703,6 +703,9 @@ public class Reference extends SignatureElementProxy {
         cacheDereferencedElement(input);
 
         MessageDigestAlgorithm mda = this.getMessageDigestAlgorithm();
+        if (mda == null) {
+            throw new XMLSignatureException("signature.Reference.NoDigestMethod");
+        }
         mda.reset();
 
         XMLSignatureInput output = null;
