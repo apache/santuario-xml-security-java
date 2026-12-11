@@ -627,10 +627,14 @@ public final class XMLSignature extends SignatureElementProxy {
             while (firstChild != null) {
                 if (firstChild.getNodeType() == Node.ELEMENT_NODE) {
                     Element childElem = (Element)firstChild;
-                    if (XMLUtils.elementIsInSignatureSpace(childElem, Constants._TAG_MANIFEST)) {
-                        new Manifest(childElem, baseURI);
-                    } else if (XMLUtils.elementIsInSignatureSpace(childElem, Constants._TAG_SIGNATUREPROPERTIES)) {
-                        new SignatureProperties(childElem, baseURI);
+                    try {
+                        if (XMLUtils.elementIsInSignatureSpace(childElem, Constants._TAG_MANIFEST)) {
+                            new Manifest(childElem, baseURI);
+                        } else if (XMLUtils.elementIsInSignatureSpace(childElem, Constants._TAG_SIGNATUREPROPERTIES)) {
+                            new SignatureProperties(childElem, baseURI);
+                        }
+                    } catch (RuntimeException ex) {
+                        throw new XMLSignatureException(ex);
                     }
                 }
                 firstChild = firstChild.getNextSibling();
