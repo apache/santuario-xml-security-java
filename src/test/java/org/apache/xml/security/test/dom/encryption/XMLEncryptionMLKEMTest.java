@@ -22,9 +22,7 @@ import java.security.Key;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
-import java.security.Provider;
 import java.security.PublicKey;
-import java.security.Security;
 import java.security.spec.AlgorithmParameterSpec;
 import java.util.Base64;
 
@@ -42,7 +40,6 @@ import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.signature.XMLSignature;
 import org.apache.xml.security.utils.EncryptionConstants;
 import org.apache.xml.security.utils.KeyUtils;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -71,15 +68,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Key pairs are generated on the fly in {@code @BeforeAll}; no pre-generated
  * key material is committed to the repository.
- *
- * <p>Run with the Maven {@code bouncycastle} profile on Java 21+ (the {@code javax.crypto.KEM}
- * API, JEP 452, is used internally via reflection - see {@link KeyUtils#kemEncapsulate}):
- * <pre>mvn test -Dtest=XMLEncryptionMLKEMTest -P bouncycastle</pre>
  */
 class XMLEncryptionMLKEMTest {
 
     private static boolean mlKemAvailable;
-    private static boolean bcAddedForTheTest;
 
     /** Namespace of the HKDFParams / Salt / Info elements (xmldsig-more, 2021). */
     private static final String XMLDSIG_MORE_NS = "http://www.w3.org/2021/04/xmldsig-more#";
@@ -90,37 +82,18 @@ class XMLEncryptionMLKEMTest {
     static void setUp() {
         org.apache.xml.security.Init.init();
 
-        if (Security.getProvider("BC") == null) {
-            try {
-                Class<?> cls = Class.forName("org.bouncycastle.jce.provider.BouncyCastleProvider");
-                Provider bc = (Provider) cls.getConstructor().newInstance();
-                Security.addProvider(bc);
-                bcAddedForTheTest = true;
-            } catch (ReflectiveOperationException e) {
-                mlKemAvailable = false;
-                return;
-            }
-        }
-
+        // probe ML-KEM here rather than failing deep inside encryptKey
         try {
+            // ML-KEM (JEP 496) is only available since Java 24, 21.0.13 and 17.0.21
             for (String alg : new String[]{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}) {
-                KeyPairGenerator kpg = KeyPairGenerator.getInstance(alg, "BC");
+                KeyPairGenerator kpg = KeyPairGenerator.getInstance(alg);
                 keyPairs.put(alg, kpg.generateKeyPair());
             }
-            // javax.crypto.KEM (JEP 452) is only available since Java 21; the KemEncapsulation
-            // helper is used via reflection, so probe it here rather than failing deep inside
-            // encryptKey.
+            // javax.crypto.KEM (JEP 452) is only available since Java 21 and 17.0.13 (SE 17 MR 1)
             Class.forName("javax.crypto.KEM");
             mlKemAvailable = true;
         } catch (Exception | LinkageError e) {
             mlKemAvailable = false;
-        }
-    }
-
-    @AfterAll
-    static void tearDown() {
-        if (bcAddedForTheTest) {
-            Security.removeProvider("BC");
         }
     }
 
@@ -131,7 +104,7 @@ class XMLEncryptionMLKEMTest {
         EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024 + ",ML-KEM-1024",
     })
     void testMLKEMEncryptDecrypt(String keyEncapsulationUri, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         PublicKey  pubKey  = keyPairs.get(jcaAlgorithm).getPublic();
         PrivateKey privKey = keyPairs.get(jcaAlgorithm).getPrivate();
@@ -232,13 +205,13 @@ class XMLEncryptionMLKEMTest {
     })
     void testMLKEMWrongRecipientPrivateKeyFailsCleanly(String keyEncapsulationUri, String jcaAlgorithm)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         PublicKey recipientAPub = keyPairs.get(jcaAlgorithm).getPublic();
         byte[] encryptedXml = encryptToRecipient(recipientAPub, keyEncapsulationUri);
 
         // A second, independent recipient - not the one the message was encrypted to.
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm, "BC");
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm);
         PrivateKey wrongPrivateKey = kpg.generateKeyPair().getPrivate();
 
         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
@@ -271,7 +244,7 @@ class XMLEncryptionMLKEMTest {
         EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024 + ",ML-KEM-1024",
     })
     void testMLKEMTruncatedEncapsulationRejected(String keyEncapsulationUri, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         PrivateKey privKey = keyPairs.get(jcaAlgorithm).getPrivate();
         PublicKey pubKey = keyPairs.get(jcaAlgorithm).getPublic();
@@ -377,7 +350,7 @@ class XMLEncryptionMLKEMTest {
     })
     void testMLKEMMalformedKeyTransportMetadataRejected(String namespace, String localName, String badText)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipientWithHkdfSaltAndInfo(kp.getPublic()));
@@ -394,7 +367,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMChildlessKeyLenRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -416,7 +389,7 @@ class XMLEncryptionMLKEMTest {
     @ParameterizedTest
     @CsvSource({"200000000", "268435456", "16", "0", "-1"})
     void testMLKEMKeyLenMustMatchDataEncapsulation(String keyLen) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -436,7 +409,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMDecryptKeyChecksDataEncapsulationAlgorithm() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -465,7 +438,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testGenericHybridEncryptedDataAlgorithmRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -490,7 +463,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMMissingDataEncapsulationMethodRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -510,7 +483,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMEncryptedKeyRequiresPrivateKey() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -538,7 +511,7 @@ class XMLEncryptionMLKEMTest {
     @ParameterizedTest
     @CsvSource({"128", "192", "512"})
     void testMLKEMEncryptKeyDerivationLengthMustMatchKeyWrap(int keyBitLength) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
         KeyGenerator kg = KeyGenerator.getInstance("AES");
@@ -559,7 +532,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMEncryptRequiresAesKeyWrap() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
 
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
         KeyGenerator kg = KeyGenerator.getInstance("AES");

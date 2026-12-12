@@ -331,7 +331,7 @@ public class KeyUtils {
 
     // Fully-qualified javax.crypto.KEM class names. This module targets Java 11
     // (see maven.compiler.release), but the KEM API (JEP 452) is only available since
-    // Java 21, so it is accessed via reflection rather than a compile-time import - the
+    // Java 21 and 17.0.21, so it is accessed via reflection rather than a compile-time import - the
     // same reason the ML-DSA/ML-KEM JCA algorithm names are looked up dynamically rather
     // than depending on BouncyCastle at compile time.
     private static final String KEM_CLASS = "javax.crypto.KEM";

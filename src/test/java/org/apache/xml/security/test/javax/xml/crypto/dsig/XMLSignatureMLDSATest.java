@@ -37,7 +37,6 @@ import javax.xml.crypto.KeySelector;
 import javax.xml.crypto.KeySelectorException;
 import javax.xml.crypto.KeySelectorResult;
 import javax.xml.crypto.XMLCryptoContext;
-import javax.xml.crypto.XMLStructure;
 import javax.xml.crypto.dom.DOMStructure;
 import javax.xml.crypto.dsig.CanonicalizationMethod;
 import javax.xml.crypto.dsig.DigestMethod;
@@ -85,12 +84,12 @@ import org.w3c.dom.Text;
  * <p>Key pairs and self-signed certificates are generated on the fly for each of
  * ML-DSA-44/65/87 via {@link SelfSignedCertGenerator}, rather than loading a
  * pre-generated keystore committed as a binary test resource (see SANTUARIO-634).
- * The ML-DSA JCA provider is the JDK's own from Java 24 on (JEP 497); on older
+ * The ML-DSA JCA provider is the JDK's own from Java 24/21.0.13/17.0.21 on (JEP 497); on older
  * JDKs the tests fall back to BouncyCastle via the shared test auxiliary provider,
  * and are skipped if neither is available. Compile-time BC classes are deliberately
  * avoided so the default build (without {@code -P bouncycastle}) still compiles cleanly.
  *
- * <p>On a pre-24 JDK, run with the Maven {@code bouncycastle} profile:
+ * <p>On a pre-24/21.0.13/17.0.21 JDK, run with the Maven {@code bouncycastle} profile:
  * <pre>mvn test -Dtest=XMLSignatureMLDSATest -P bouncycastle</pre>
  */
 class XMLSignatureMLDSATest extends XMLSignatureAbstract {
@@ -108,11 +107,14 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         Security.insertProviderAt(
                 new org.apache.jcp.xml.dsig.internal.dom.XMLDSigRI(), 1);
 
-        // The JDK ships ML-DSA (JEP 497) from Java 24 on; before that it needs BouncyCastle.
+        // The JDK ships ML-DSA (JEP 497) from Java 24/21.0.13/17.0.21 on; before that it needs BouncyCastle.
         // Prefer whatever provider the platform already offers, and only pull in the shared
-        // test auxiliary provider (BouncyCastle) when running on a pre-24 JDK without it,
+        // test auxiliary provider (BouncyCastle) when running on a pre-24/21.0.13/17.0.21 JDK without it,
         // so the tests exercise the JDK implementation where one is available.
-        if (JDKTestUtils.getJDKVersion() < 24 && Security.getProvider("BC") == null) {
+        if ((JDKTestUtils.getJDKFeatureVersion() < 17
+                || JDKTestUtils.getJDKFeatureVersion() == 21 && JDKTestUtils.getJDKUpdateVersion() < 13
+                || JDKTestUtils.getJDKFeatureVersion() == 17 && JDKTestUtils.getJDKUpdateVersion() < 21)
+                && Security.getProvider("BC") == null) {
             if (JDKTestUtils.getAuxiliaryProvider() == null) {
                 mlDsaAvailable = false;
                 return;
@@ -153,7 +155,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
     })
     void testMLDSASignAndVerify(String signatureAlgorithmURI, String alias) throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
         byte[] signedXml = doSignWithJcpApi(signatureAlgorithmURI, alias, false);
         Assertions.assertNotNull(signedXml);
         assertValidSignatureWithJcpApi(signedXml, false);
@@ -166,7 +168,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
     })
     void testMLDSATamperedSignatureRejected(String signatureAlgorithmURI, String alias) throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
         byte[] signedXml = doSignWithJcpApi(signatureAlgorithmURI, alias, false);
 
         byte[] tamperedXml = flipByteInSignatureValue(signedXml);
@@ -182,7 +184,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
     })
     void testMLDSAWrongPublicKeyRejected(String signatureAlgorithmURI, String alias) throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
         byte[] signedXml = doSignWithJcpApi(signatureAlgorithmURI, alias, false);
 
         KeyPairGenerator kpg = KeyPairGenerator.getInstance(alias.toUpperCase());
@@ -246,7 +248,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
     })
     void testMLDSAJcpSignRejectsSignatureContext(String signatureAlgorithmURI, String alias) throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
 
         Document doc = TestUtils.newDocument();
         Element root = doc.createElement("RootElement");
@@ -294,7 +296,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
     })
     void testMLDSAJcpVerifyRejectsSignatureContext(String signatureAlgorithmURI, String alias) throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
         byte[] signedXml = doSignWithJcpApi(signatureAlgorithmURI, alias, false);
         byte[] withContext = injectSignatureContext(signedXml);
 
@@ -309,7 +311,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
     })
     void testMLDSANativeSignRejectsSignatureContext(String signatureAlgorithmURI, String alias) throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
 
         PrivateKey privateKey = (PrivateKey) keyStore.getKey(alias, KEY_PASSWORD);
         X509Certificate cert = (X509Certificate) keyStore.getCertificate(alias);
@@ -348,7 +350,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
         XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87 + ",ml-dsa-87",
     })
     void testMLDSANativeVerifyRejectsSignatureContext(String signatureAlgorithmURI, String alias) throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
         byte[] signedXml = doSignWithJcpApi(signatureAlgorithmURI, alias, false);
         byte[] withContext = injectSignatureContext(signedXml);
 
@@ -477,7 +479,7 @@ class XMLSignatureMLDSATest extends XMLSignatureAbstract {
     })
     void testMLDSANativeVerifyIgnoresNestedSignatureContext(String signatureAlgorithmURI, String alias)
         throws Exception {
-        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+ or BouncyCastle 1.81+");
+        Assumptions.assumeTrue(mlDsaAvailable, "ML-DSA requires JDK 24+/21.0.13+/17.0.21+ or BouncyCastle 1.81+");
         byte[] signedXml = doSignWithJcpApi(signatureAlgorithmURI, alias, false);
 
         Document doc;

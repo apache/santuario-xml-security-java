@@ -65,13 +65,12 @@ public class JDKTestUtils {
             .collect(Collectors.toSet());
 
 
-    public static int getJDKVersion() {
-        try {
-            return Integer.getInteger("java.specification.version", 0);
-        } catch (NumberFormatException ex) {
-            // ignore
-        }
-        return 0;
+    public static int getJDKFeatureVersion() {
+        return Runtime.version().feature();
+    }
+
+    public static int getJDKUpdateVersion() {
+        return Runtime.version().update();
     }
 
     public static synchronized Provider getAuxiliaryProvider() {
@@ -121,7 +120,7 @@ public class JDKTestUtils {
 
     public static boolean isAlgorithmSupported(String algorithm, boolean useAuxiliaryProvider) {
         String alg = algorithm.toLowerCase();
-        int iJDKVersion = getJDKVersion();
+        int iJDKVersion = getJDKFeatureVersion();
         if (javaAlgSupportFrom.containsKey(alg)
                 && javaAlgSupportFrom.get(alg) <= iJDKVersion
                 || SUPPORTED_ALGORITHMS.contains(alg)) {
