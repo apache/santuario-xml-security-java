@@ -405,14 +405,12 @@ public class KeyUtils {
         validateKemAlgorithm(kemAlgorithmURI);
         try {
             String jceKemName = JCEMapper.translateURItoJCEID(kemAlgorithmURI);
-            Object kem = kemGetInstance(jceKemName);
-            Object encapsulator = invoke(kem, kem.getClass(), "newEncapsulator",
-                    new Class<?>[]{PublicKey.class}, recipientPublicKey);
-            Object encapsulated = invoke(encapsulator, Class.forName(KEM_ENCAPSULATOR_CLASS), "encapsulate",
-                    new Class<?>[0]);
-            Class<?> encapsulatedClass = Class.forName(KEM_ENCAPSULATED_CLASS);
-            byte[] c0 = (byte[]) invoke(encapsulated, encapsulatedClass, "encapsulation", new Class<?>[0]);
-            SecretKey sharedSecret = (SecretKey) invoke(encapsulated, encapsulatedClass, "key", new Class<?>[0]);
+            KemApi api = KemApi.get();
+            Object kem = api.getInstance.invoke(null, jceKemName);
+            Object encapsulator = api.newEncapsulator.invoke(kem, recipientPublicKey);
+            Object encapsulated = api.encapsulate.invoke(encapsulator);
+            byte[] c0 = (byte[]) api.encapsulation.invoke(encapsulated);
+            SecretKey sharedSecret = (SecretKey) api.key.invoke(encapsulated);
             byte[] kek = deriveKeyEncryptionKey(sharedSecret.getEncoded(), keyDerivationParameter);
             return new KemEncapsulation(c0, new SecretKeySpec(kek, "AES"));
         } catch (ReflectiveOperationException e) {
@@ -448,19 +446,17 @@ public class KeyUtils {
         validateKemAlgorithm(kemAlgorithmURI);
         try {
             String jceKemName = JCEMapper.translateURItoJCEID(kemAlgorithmURI);
-            Object kem = kemGetInstance(jceKemName);
-            Object decapsulator = invoke(kem, kem.getClass(), "newDecapsulator",
-                    new Class<?>[]{PrivateKey.class}, recipientPrivateKey);
-            Class<?> decapsulatorClass = Class.forName(KEM_DECAPSULATOR_CLASS);
-            int encapsulationSize = (int) invoke(decapsulator, decapsulatorClass, "encapsulationSize", new Class<?>[0]);
+            KemApi api = KemApi.get();
+            Object kem = api.getInstance.invoke(null, jceKemName);
+            Object decapsulator = api.newDecapsulator.invoke(kem, recipientPrivateKey);
+            int encapsulationSize = (int) api.encapsulationSize.invoke(decapsulator);
             if (combinedCiphertext.length < encapsulationSize) {
                 throw new XMLEncryptionException("KeyEncapsulation.CiphertextTooShort",
                         new Object[] {combinedCiphertext.length, encapsulationSize, kemAlgorithmURI});
             }
             byte[] c0 = Arrays.copyOfRange(combinedCiphertext, 0, encapsulationSize);
             byte[] c1 = Arrays.copyOfRange(combinedCiphertext, encapsulationSize, combinedCiphertext.length);
-            SecretKey sharedSecret = (SecretKey) invoke(decapsulator, decapsulatorClass, "decapsulate",
-                    new Class<?>[]{byte[].class}, (Object) c0);
+            SecretKey sharedSecret = (SecretKey) api.decapsulate.invoke(decapsulator, (Object) c0);
             byte[] kek = deriveKeyEncryptionKey(sharedSecret.getEncoded(), keyDerivationParameter);
             return new KemDecapsulation(new SecretKeySpec(kek, "AES"), c1);
         } catch (ReflectiveOperationException e) {
@@ -486,15 +482,59 @@ public class KeyUtils {
         }
     }
 
-    private static Object kemGetInstance(String jceKemName) throws ReflectiveOperationException {
-        Class<?> kemClass = Class.forName(KEM_CLASS);
-        Method getInstance = kemClass.getMethod("getInstance", String.class);
-        return getInstance.invoke(null, jceKemName);
-    }
+    /**
+     * The {@code javax.crypto.KEM} methods used for key encapsulation, looked up once rather than on
+     * every call. The lookup runs the first time a KEM operation is used; if the KEM API is not
+     * available (before Java 21), the failure is kept and reported by every call to {@link #get()}.
+     */
+    private static final class KemApi {
 
-    private static Object invoke(Object target, Class<?> declaringClass, String methodName, Class<?>[] paramTypes,
-                                  Object... args) throws ReflectiveOperationException {
-        Method method = declaringClass.getMethod(methodName, paramTypes);
-        return method.invoke(target, args);
+        private static final KemApi INSTANCE;
+        private static final Throwable UNAVAILABLE;
+
+        static {
+            KemApi api = null;
+            Throwable unavailable = null;
+            try {
+                api = new KemApi();
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                // keep the failure rather than fail class initialisation, which would make every
+                // later use of this class fail with NoClassDefFoundError
+                unavailable = e;
+            }
+            INSTANCE = api;
+            UNAVAILABLE = unavailable;
+        }
+
+        private final Method getInstance;
+        private final Method newEncapsulator;
+        private final Method newDecapsulator;
+        private final Method encapsulate;
+        private final Method encapsulation;
+        private final Method key;
+        private final Method encapsulationSize;
+        private final Method decapsulate;
+
+        private KemApi() throws ReflectiveOperationException {
+            Class<?> kemClass = Class.forName(KEM_CLASS);
+            Class<?> encapsulatorClass = Class.forName(KEM_ENCAPSULATOR_CLASS);
+            Class<?> decapsulatorClass = Class.forName(KEM_DECAPSULATOR_CLASS);
+            Class<?> encapsulatedClass = Class.forName(KEM_ENCAPSULATED_CLASS);
+            getInstance = kemClass.getMethod("getInstance", String.class);
+            newEncapsulator = kemClass.getMethod("newEncapsulator", PublicKey.class);
+            newDecapsulator = kemClass.getMethod("newDecapsulator", PrivateKey.class);
+            encapsulate = encapsulatorClass.getMethod("encapsulate");
+            encapsulation = encapsulatedClass.getMethod("encapsulation");
+            key = encapsulatedClass.getMethod("key");
+            encapsulationSize = decapsulatorClass.getMethod("encapsulationSize");
+            decapsulate = decapsulatorClass.getMethod("decapsulate", byte[].class);
+        }
+
+        static KemApi get() throws ReflectiveOperationException {
+            if (INSTANCE == null) {
+                throw new ReflectiveOperationException("The javax.crypto.KEM API is not available", UNAVAILABLE);
+            }
+            return INSTANCE;
+        }
     }
 }
