@@ -54,6 +54,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.w3c.dom.Text;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -565,6 +566,77 @@ class XMLEncryptionMLKEMTest {
             () -> keyCipher.encryptKey(doc, kg.generateKey(),
                 new KeyEncapsulationParameters(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768, kdfParams), null));
         assertTrue(e.getMessage().contains("Unsupported KeyWrap Algorithm"), e.getMessage());
+    }
+
+    /**
+     * ML-KEM is only a Key Encapsulation Method inside a Generic Hybrid Cipher: an XMLCipher cannot be
+     * initialised with it as a key transport algorithm.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_512,
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768,
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024
+    })
+    void testMLKEMTopLevelTransformationRejected(String keyEncapsulationUri) throws Exception {
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> XMLCipher.getInstance(keyEncapsulationUri));
+        assertTrue(e.getMessage().contains("GenericHybridCipherMethod"), e.getMessage());
+    }
+
+    /**
+     * An EncryptedKey that names ML-KEM as its top-level EncryptionMethod algorithm is rejected, rather
+     * than handed to whatever JCE Cipher the provider registers under the ML-KEM name.
+     */
+    @Test
+    void testMLKEMTopLevelEncryptedKeyAlgorithmRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+        Element encryptedKey = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedKey").item(0);
+        Element encMethod = (Element) encryptedKey.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptionMethod").item(0);
+        encMethod.setAttributeNS(null, "Algorithm", EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> decryptDocument(encDoc, kp.getPrivate()));
+        assertTrue(e.getMessage().contains("GenericHybridCipherMethod"), e.getMessage());
+    }
+
+    /**
+     * An EncryptedKey can be martialled more than once, for example when it is added to the KeyInfo of
+     * two EncryptedData elements: each element must keep its own KeyDerivationMethod, rather than a
+     * later martial moving it out of an earlier one, which could then no longer be decrypted.
+     */
+    @Test
+    void testMLKEMEncryptedKeyMartialledTwice() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+        KeyGenerator kg = KeyGenerator.getInstance("AES");
+        kg.init(256);
+        SecretKey cek = kg.generateKey();
+        HKDFParams kdfParams = HKDFParams.createBuilder(256, XMLSignature.ALGO_ID_MAC_HMAC_SHA256).build();
+
+        XMLCipher keyCipher = XMLCipher.getInstance(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);
+        keyCipher.init(XMLCipher.WRAP_MODE, kp.getPublic());
+        EncryptedKey encryptedKey = keyCipher.encryptKey(doc, cek,
+            new KeyEncapsulationParameters(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768, kdfParams), null);
+        Element first = keyCipher.martial(doc, encryptedKey);
+        Element second = keyCipher.martial(doc, encryptedKey);
+
+        for (Element element : new Element[] {first, second}) {
+            assertEquals(1, element.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpec11NS, "KeyDerivationMethod").getLength());
+            XMLCipher unwrapCipher = XMLCipher.getInstance(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);
+            unwrapCipher.init(XMLCipher.UNWRAP_MODE, kp.getPrivate());
+            Key key = unwrapCipher.decryptKey(unwrapCipher.loadEncryptedKey(doc, element),
+                XMLCipher.AES_256_GCM);
+            assertArrayEquals(cek.getEncoded(), key.getEncoded());
+        }
     }
 
     /** Encrypts with an HKDF that carries explicit Salt and Info elements, so they exist to mutate. */

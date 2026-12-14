@@ -42,7 +42,7 @@ public class AlgorithmSuiteSecurityEvent extends SecurityEvent {
      * keys, the key size for secret keys and 255 or 448 for EdDSA keys. Post-quantum keys have no
      * comparable key length and report their parameter set instead: 512, 768 or 1024 for ML-KEM keys
      * and 44, 65 or 87 for ML-DSA keys. A listener that enforces a minimum asymmetric key length must
-     * therefore handle ML-DSA and ML-KEM keys separately, e.g. by the algorithm URI, or it rejects them.
+     * therefore handle ML-DSA and ML-KEM keys separately, e.g. by the algorithm URI, or it may reject them.
      *
      * @return the key length
      */

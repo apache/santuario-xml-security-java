@@ -203,6 +203,10 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                                     wrappingSecurityToken, correlationID, algorithmUsage, symmetricAlgorithmURI);
                         }
 
+                        // ML-KEM is only accepted nested inside GenericHybridCipherMethod, never as
+                        // the top-level EncryptionMethod algorithm of an EncryptedKey
+                        KeyUtils.validateNotKemAlgorithm(algorithmURI);
+
                         String jceName = JCEMapper.translateURItoJCEID(algorithmURI);
                         String jceProvider = JCEMapper.getJCEProviderFromURI(algorithmURI);
                         if (jceName == null) {
@@ -287,13 +291,7 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                             LOG.log(Level.WARNING, "Unwrapping of the encrypted key failed with error: "
                                 + e.getMessage() + ". Generating a faked one to mitigate timing attacks.");
 
-                            int keyLength = JCEMapper.getKeyLengthFromURI(symmetricAlgorithmURI);
-                            if (keyLength <= 0) {
-                                // e.g. HMAC algorithms, which accept a key of any length: an empty
-                                // key would fail in a way a wrong key of normal length does not
-                                keyLength = DEFAULT_FAKE_KEY_LENGTH;
-                            }
-                            this.decryptedKey = XMLSecurityConstants.generateBytes(keyLength / 8);
+                            this.decryptedKey = generateFakeKey(symmetricAlgorithmURI);
                             return this.decryptedKey;
                         }
                     }
@@ -370,12 +368,23 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
 
                             // a missing KEM API or a CipherValue shorter than the encapsulation is an error;
                             // ML-KEM decapsulation itself does not fail for a wrong ciphertext or key, so only
-                            // the unwrap below can and gets the faked key
+                            // the unwrap below can and gets the faked key. The KEM and the key-wrap algorithm
+                            // use the JCE provider configured for their URI, if any, as every other algorithm
+                            // in the StAX stack does
                             KeyUtils.KemDecapsulation kemResult = KeyUtils.kemDecapsulate(
-                                    (PrivateKey) wrapKeyToken, kemAlgorithm, encryptedBytes, kdp);
+                                    (PrivateKey) wrapKeyToken, kemAlgorithm, encryptedBytes, kdp,
+                                    JCEMapper.getJCEProviderFromURI(kemAlgorithm));
+                            String jceWrapId = JCEMapper.translateURItoJCEID(dataEncapsulationAlgorithm);
+                            String jceWrapProvider = JCEMapper.getJCEProviderFromURI(dataEncapsulationAlgorithm);
+                            Cipher cipher;
                             try {
-                                String jceWrapId = JCEMapper.translateURItoJCEID(dataEncapsulationAlgorithm);
-                                Cipher cipher = Cipher.getInstance(jceWrapId);
+                                cipher = jceWrapProvider == null
+                                    ? Cipher.getInstance(jceWrapId) : Cipher.getInstance(jceWrapId, jceWrapProvider);
+                            } catch (GeneralSecurityException e) {
+                                // a missing or unsuitable provider is a configuration error, not a failed unwrap
+                                throw new XMLSecurityException(e);
+                            }
+                            try {
                                 cipher.init(Cipher.UNWRAP_MODE, kemResult.getWrapKey());
                                 Key key = cipher.unwrap(kemResult.getWrappedKey(), "AES", Cipher.SECRET_KEY);
                                 return key.getEncoded();
@@ -383,8 +392,7 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                                 LOG.log(Level.WARNING, "Unwrapping of the encrypted key failed with error: "
                                     + e.getMessage() + ". Generating a faked one to mitigate timing attacks.");
 
-                                int keyLength = JCEMapper.getKeyLengthFromURI(symmetricAlgorithmURI);
-                                return XMLSecurityConstants.generateBytes(keyLength / 8);
+                                return generateFakeKey(symmetricAlgorithmURI);
                             }
                         } catch (XMLSecurityException e) {
                             throw e;
@@ -477,6 +485,24 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
         } catch (NoSuchAlgorithmException e) {
             throw new XMLSecurityException(e);
         }
+    }
+
+    /**
+     * Generates a random key to use in place of an EncryptedKey that could not be unwrapped, so
+     * that a failed unwrap is not distinguishable from a wrong key.
+     *
+     * @param symmetricAlgorithmURI the algorithm the unwrapped key is for
+     * @return a random key of the length of that algorithm, or of {@value #DEFAULT_FAKE_KEY_LENGTH}
+     *         bits for an algorithm without a fixed key length
+     */
+    private static byte[] generateFakeKey(String symmetricAlgorithmURI) throws XMLSecurityException {
+        int keyLength = JCEMapper.getKeyLengthFromURI(symmetricAlgorithmURI);
+        if (keyLength <= 0) {
+            // e.g. HMAC algorithms, which accept a key of any length: an empty
+            // key would fail in a way a wrong key of normal length does not
+            keyLength = DEFAULT_FAKE_KEY_LENGTH;
+        }
+        return XMLSecurityConstants.generateBytes(keyLength / 8);
     }
 
     /**

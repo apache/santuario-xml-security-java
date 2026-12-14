@@ -372,6 +372,9 @@ public final class XMLCipher {
         this.serializer = serializer;
 
         if (transformation != null) {
+            // ML-KEM is only a Key Encapsulation Method inside a Generic Hybrid Cipher, never a
+            // key transport algorithm in its own right
+            KeyUtils.validateNotKemAlgorithm(transformation);
             contextCipher = constructCipher(transformation, digestMethod);
         }
     }
@@ -1659,6 +1662,9 @@ public final class XMLCipher {
         // top-level EncryptionMethod algorithm; the AES-KeyWrap algorithm this XMLCipher was
         // initialised with is nested as DataEncapsulationMethod, so check that one instead
         EncryptionMethod encryptionMethod = encryptedKey.getEncryptionMethod();
+        // ML-KEM is only accepted nested inside GenericHybridCipherMethod, never as the top-level
+        // EncryptionMethod algorithm of an EncryptedKey
+        KeyUtils.validateNotKemAlgorithm(encryptionMethod.getAlgorithm());
         if (EncryptionConstants.ALGO_ID_KEYTRANSPORT_GENERIC_HYBRID.equals(encryptionMethod.getAlgorithm())) {
             validateEncryptionMethodAlgorithm(encryptionMethod.getDataEncapsulationAlgorithm());
         } else {
@@ -1677,7 +1683,6 @@ public final class XMLCipher {
                     String keyWrapAlg = encryptedKey.getEncryptionMethod().getAlgorithm();
                     String keyType = JCEMapper.getJCEKeyAlgorithmFromURI(keyWrapAlg);
                     if ("RSA".equals(keyType) || "EC".equals(keyType)
-                            || (keyType != null && keyType.startsWith("ML-KEM"))
                             || EncryptionConstants.ALGO_ID_KEYTRANSPORT_GENERIC_HYBRID.equals(keyWrapAlg)) {
                         kek = ki.getPrivateKey();
                     } else {
@@ -3728,8 +3733,10 @@ public final class XMLCipher {
                         );
                     keyEncapsulationMethodElement.setAttributeNS(null, "Algorithm", keyEncapsulationAlgorithm);
                     if (keyEncapsulationKeyDerivationMethod instanceof ElementProxy) {
+                        // a copy, as for KeyInfo: appending the element itself would move it out of
+                        // an EncryptionMethod element martialled earlier
                         keyEncapsulationMethodElement.appendChild(
-                            ((ElementProxy) keyEncapsulationKeyDerivationMethod).getElement()
+                            ((ElementProxy) keyEncapsulationKeyDerivationMethod).getElement().cloneNode(true)
                         );
                     }
                     if (keyEncapsulationKeyLength > 0) {

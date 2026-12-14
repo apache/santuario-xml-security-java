@@ -19,16 +19,28 @@
 package org.apache.xml.security.test.stax.encryption;
 
 import java.security.Key;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.Provider;
 import java.security.SecureRandom;
+import java.security.Security;
 import java.util.Base64;
 import java.util.Collections;
+
+import javax.crypto.KeyGenerator;
+import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.apache.xml.security.binding.xmlenc.CipherDataType;
 import org.apache.xml.security.binding.xmlenc.CipherValueType;
 import org.apache.xml.security.binding.xmlenc.EncryptedKeyType;
 import org.apache.xml.security.binding.xmlenc.EncryptionMethodType;
+import org.apache.xml.security.encryption.EncryptedKey;
+import org.apache.xml.security.encryption.XMLCipher;
+import org.apache.xml.security.encryption.params.HKDFParams;
+import org.apache.xml.security.encryption.params.KeyEncapsulationParameters;
+import org.apache.xml.security.signature.XMLSignature;
 import org.apache.xml.security.stax.ext.XMLSec;
 import org.apache.xml.security.stax.ext.XMLSecurityConstants;
 import org.apache.xml.security.stax.ext.XMLSecurityProperties;
@@ -38,8 +50,12 @@ import org.apache.xml.security.stax.impl.InputProcessorChainImpl;
 import org.apache.xml.security.stax.impl.processor.input.XMLEncryptedKeyInputHandler;
 import org.apache.xml.security.stax.securityToken.InboundSecurityToken;
 import org.apache.xml.security.test.XmlSecTestEnvironment;
+import org.apache.xml.security.utils.EncryptionConstants;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -90,5 +106,82 @@ class EncryptedKeyFakeKeyTest {
         InboundSecurityToken token = securityContext.getSecurityTokenProvider("EK-1").getSecurityToken();
         Key key = token.getSecretKey(HMAC_SHA256, XMLSecurityConstants.Sym_Sig, "EK-1");
         assertEquals(32, key.getEncoded().length);
+    }
+
+    /**
+     * The same holds for ML-KEM (Generic Hybrid Cipher) key transport, where a failed AES-KeyWrap
+     * unwrap after the KEM decapsulation is also answered with a random key.
+     */
+    @Test
+    void testFakeKeyForHmacWithMLKEM() throws Exception {
+        org.apache.xml.security.Init.init();
+        boolean bcAdded = false;
+        if (Security.getProvider("BC") == null) {
+            try {
+                Class<?> cls = Class.forName("org.bouncycastle.jce.provider.BouncyCastleProvider");
+                Security.insertProviderAt((Provider) cls.getConstructor().newInstance(), 2);
+                bcAdded = true;
+            } catch (ReflectiveOperationException e) {
+                Assumptions.abort("ML-KEM requires BouncyCastle");
+            }
+        }
+        try {
+            KeyPair keyPair;
+            try {
+                keyPair = KeyPairGenerator.getInstance("ML-KEM-768", "BC").generateKeyPair();
+                // javax.crypto.KEM (JEP 452) is only available since Java 21
+                Class.forName("javax.crypto.KEM");
+            } catch (Exception e) {
+                Assumptions.abort("ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+                return;
+            }
+
+            // A Generic Hybrid Cipher EncryptedKey for the recipient...
+            Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+            KeyGenerator keyGenerator = KeyGenerator.getInstance("AES");
+            keyGenerator.init(256);
+            XMLCipher keyCipher = XMLCipher.getInstance(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);
+            keyCipher.init(XMLCipher.WRAP_MODE, keyPair.getPublic());
+            EncryptedKey domEncryptedKey = keyCipher.encryptKey(doc, keyGenerator.generateKey(),
+                new KeyEncapsulationParameters(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768,
+                    HKDFParams.createBuilder(256, XMLSignature.ALGO_ID_MAC_HMAC_SHA256).build()), null);
+            Element genericHybridCipherMethod = (Element) keyCipher.martial(doc, domEncryptedKey)
+                .getElementsByTagNameNS(EncryptionConstants.EncryptionSpecGHCNS, "GenericHybridCipherMethod")
+                .item(0);
+
+            // ...whose AES-wrapped part (the end of the CipherValue) no longer unwraps
+            byte[] cipherBytes = Base64.getMimeDecoder().decode(
+                domEncryptedKey.getCipherData().getCipherValue().getValue());
+            cipherBytes[cipherBytes.length - 1] ^= 1;
+
+            CipherValueType cipherValue = new CipherValueType();
+            cipherValue.getContent().add(Base64.getEncoder().encodeToString(cipherBytes));
+            CipherDataType cipherData = new CipherDataType();
+            cipherData.setCipherValue(cipherValue);
+            EncryptionMethodType encryptionMethod = new EncryptionMethodType();
+            encryptionMethod.setAlgorithm(EncryptionConstants.ALGO_ID_KEYTRANSPORT_GENERIC_HYBRID);
+            encryptionMethod.getContent().add(genericHybridCipherMethod);
+            EncryptedKeyType encryptedKey = new EncryptedKeyType();
+            encryptedKey.setEncryptionMethod(encryptionMethod);
+            encryptedKey.setCipherData(cipherData);
+            encryptedKey.setId("EK-1");
+
+            XMLSecurityProperties properties = new XMLSecurityProperties();
+            properties.setDecryptionKey(keyPair.getPrivate());
+            InboundSecurityContextImpl securityContext = new InboundSecurityContextImpl();
+            InputProcessorChainImpl inputProcessorChain = new InputProcessorChainImpl(securityContext);
+            new XMLEncryptedKeyInputHandler().handle(inputProcessorChain, encryptedKey,
+                XMLSecEventFactory.createXmlSecStartElement(XMLSecurityConstants.TAG_xenc_EncryptedKey,
+                    Collections.emptyList(), Collections.emptyList()),
+                properties);
+
+            InboundSecurityToken token = securityContext.getSecurityTokenProvider("EK-1").getSecurityToken();
+            Key key = token.getSecretKey(HMAC_SHA256, XMLSecurityConstants.Sym_Sig, "EK-1");
+            assertEquals(32, key.getEncoded().length);
+        } finally {
+            if (bcAdded) {
+                Security.removeProvider("BC");
+            }
+        }
     }
 }

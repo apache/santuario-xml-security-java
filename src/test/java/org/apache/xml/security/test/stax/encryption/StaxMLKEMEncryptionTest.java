@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.NoSuchProviderException;
 import java.security.PrivateKey;
 import java.security.Security;
 import java.util.ArrayList;
@@ -42,6 +43,7 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.apache.xml.security.algorithms.JCEMapper;
 import org.apache.xml.security.encryption.EncryptedData;
 import org.apache.xml.security.encryption.EncryptedKey;
 import org.apache.xml.security.encryption.XMLCipher;
@@ -65,6 +67,7 @@ import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.w3c.dom.Document;
@@ -77,6 +80,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * StAX-path tests for ML-KEM key transport with AES-256-GCM content encryption, using the W3C
@@ -440,6 +444,54 @@ class StaxMLKEMEncryptionTest {
     }
 
     /**
+     * ML-KEM is only accepted as the KeyEncapsulationMethod of a Generic Hybrid Cipher: an EncryptedKey
+     * that names it as its top-level EncryptionMethod algorithm is rejected, rather than handed to
+     * whatever JCE Cipher the provider registers under the ML-KEM name.
+     */
+    @Test
+    void testMLKEMStaxInboundTopLevelKemAlgorithmRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+        Element encryptedKey = (Element) document.getElementsByTagNameNS(
+            EncryptionConstants.EncryptionSpecNS, "EncryptedKey").item(0);
+        Element encMethod = (Element) encryptedKey.getElementsByTagNameNS(
+            EncryptionConstants.EncryptionSpecNS, "EncryptionMethod").item(0);
+        encMethod.setAttributeNS(null, "Algorithm", EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+
+        XMLStreamException e =
+            assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
+        assertTrue(causeMessages(e).contains("GenericHybridCipherMethod"), causeMessages(e));
+    }
+
+    /**
+     * Encrypting with an ML-KEM URI as the key transport algorithm is rejected: ML-KEM must be
+     * configured as the key encapsulation algorithm of the generic-hybrid key transport algorithm.
+     */
+    @Test
+    void testMLKEMStaxOutboundTopLevelKemAlgorithmRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        XMLSecurityProperties properties = new XMLSecurityProperties();
+        List<XMLSecurityConstants.Action> actions = new ArrayList<>();
+        actions.add(XMLSecurityConstants.ENCRYPTION);
+        properties.setActions(actions);
+        KeyGenerator keygen = KeyGenerator.getInstance("AES");
+        keygen.init(256);
+        properties.setEncryptionKey(keygen.generateKey());
+        properties.setEncryptionSymAlgorithm("http://www.w3.org/2009/xmlenc11#aes256-gcm");
+        properties.setEncryptionKeyTransportAlgorithm(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+        properties.setEncryptionTransportKey(keyPairs.get("ML-KEM-768").getPublic());
+        properties.addEncryptionPart(
+            new SecurePart(new QName("urn:example:po", "PaymentInfo"), SecurePart.Modifier.Element));
+
+        Exception e = assertThrows(Exception.class,
+            () -> process("ie/baltimore/merlin-examples/merlin-xmlenc-five/plaintext.xml", properties));
+        assertTrue(causeMessages(e).contains("GenericHybridCipherMethod"), causeMessages(e));
+    }
+
+    /**
      * The AlgorithmSuiteSecurityEvent of the ML-KEM key reports the parameter set (512, 768 or 1024)
      * as the key length, not the size of the encoded key.
      */
@@ -488,6 +540,85 @@ class StaxMLKEMEncryptionTest {
         XMLStreamException e =
             assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
         assertTrue(causeMessages(e).contains("KeyLen"), causeMessages(e));
+    }
+
+    private static final String MISSING_PROVIDER = "NoSuchProviderForTest";
+
+    /**
+     * Registers the KEM or the AES-KeyWrap algorithm with the given JCE provider, as a
+     * security-config.xml JCEProvider attribute would.
+     */
+    private static void registerProvider(String algorithmURI, String provider) {
+        if (EncryptionConstants.ALGO_ID_KEYWRAP_AES256.equals(algorithmURI)) {
+            JCEMapper.register(algorithmURI, new JCEMapper.Algorithm(
+                "AES", "AESWrap", "SymmetricKeyWrap", 256, 0, provider));
+        } else {
+            JCEMapper.register(algorithmURI, new JCEMapper.Algorithm(
+                "ML-KEM-768", "ML-KEM-768", "KeyTransport", 0, 0, provider));
+        }
+    }
+
+    private static void assertMissingProvider(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof NoSuchProviderException) {
+                assertTrue(t.getMessage().contains(MISSING_PROVIDER), t.getMessage());
+                return;
+            }
+        }
+        fail("Configured provider not used", ex);
+    }
+
+    /**
+     * Like every other algorithm in the StAX stack, the KEM and the AES-KeyWrap algorithm of Generic
+     * Hybrid Cipher key transport come from the JCE provider configured for their URI, if any:
+     * encrypting fails if that provider is not installed.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768,
+        EncryptionConstants.ALGO_ID_KEYWRAP_AES256
+    })
+    void testMLKEMStaxOutboundUsesConfiguredProvider(String algorithmURI) throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        registerProvider(algorithmURI, MISSING_PROVIDER);
+        try {
+            Exception e = assertThrows(Exception.class,
+                () -> encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+            assertMissingProvider(e);
+        } finally {
+            JCEMapper.registerDefaultAlgorithms();
+        }
+    }
+
+    /**
+     * The decrypting side uses the configured JCE providers too: decrypting fails if that provider is
+     * not installed (an error, not a faked key), and works with an installed one.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768,
+        EncryptionConstants.ALGO_ID_KEYWRAP_AES256
+    })
+    void testMLKEMStaxInboundUsesConfiguredProvider(String algorithmURI) throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+        try {
+            registerProvider(algorithmURI, MISSING_PROVIDER);
+            XMLStreamException e =
+                assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
+            assertMissingProvider(e);
+
+            registerProvider(algorithmURI, "BC");
+            Document decrypted = decryptUsingStax(document, kp.getPrivate());
+            assertEquals(0, decrypted.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedData").getLength());
+        } finally {
+            JCEMapper.registerDefaultAlgorithms();
+        }
     }
 
     private static String causeMessages(Throwable t) {
