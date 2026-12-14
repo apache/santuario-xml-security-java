@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.NoSuchProviderException;
 import java.security.PrivateKey;
 import java.security.Provider;
 import java.security.Security;
@@ -43,6 +44,7 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.apache.xml.security.algorithms.JCEMapper;
 import org.apache.xml.security.encryption.EncryptedData;
 import org.apache.xml.security.encryption.EncryptedKey;
 import org.apache.xml.security.encryption.XMLCipher;
@@ -78,6 +80,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * StAX-path tests for ML-KEM key transport with AES-256-GCM content encryption, using the W3C
@@ -537,6 +540,85 @@ class StaxMLKEMEncryptionTest {
         XMLStreamException e =
             assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
         assertTrue(causeMessages(e).contains("KeyLen"), causeMessages(e));
+    }
+
+    private static final String MISSING_PROVIDER = "NoSuchProviderForTest";
+
+    /**
+     * Registers the KEM or the AES-KeyWrap algorithm with the given JCE provider, as a
+     * security-config.xml JCEProvider attribute would.
+     */
+    private static void registerProvider(String algorithmURI, String provider) {
+        if (EncryptionConstants.ALGO_ID_KEYWRAP_AES256.equals(algorithmURI)) {
+            JCEMapper.register(algorithmURI, new JCEMapper.Algorithm(
+                "AES", "AESWrap", "SymmetricKeyWrap", 256, 0, provider));
+        } else {
+            JCEMapper.register(algorithmURI, new JCEMapper.Algorithm(
+                "ML-KEM-768", "ML-KEM-768", "KeyTransport", 0, 0, provider));
+        }
+    }
+
+    private static void assertMissingProvider(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof NoSuchProviderException) {
+                assertTrue(t.getMessage().contains(MISSING_PROVIDER), t.getMessage());
+                return;
+            }
+        }
+        fail("Configured provider not used", ex);
+    }
+
+    /**
+     * Like every other algorithm in the StAX stack, the KEM and the AES-KeyWrap algorithm of Generic
+     * Hybrid Cipher key transport come from the JCE provider configured for their URI, if any:
+     * encrypting fails if that provider is not installed.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768,
+        EncryptionConstants.ALGO_ID_KEYWRAP_AES256
+    })
+    void testMLKEMStaxOutboundUsesConfiguredProvider(String algorithmURI) throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        registerProvider(algorithmURI, MISSING_PROVIDER);
+        try {
+            Exception e = assertThrows(Exception.class,
+                () -> encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+            assertMissingProvider(e);
+        } finally {
+            JCEMapper.registerDefaultAlgorithms();
+        }
+    }
+
+    /**
+     * The decrypting side uses the configured JCE providers too: decrypting fails if that provider is
+     * not installed (an error, not a faked key), and works with an installed one.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768,
+        EncryptionConstants.ALGO_ID_KEYWRAP_AES256
+    })
+    void testMLKEMStaxInboundUsesConfiguredProvider(String algorithmURI) throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+        try {
+            registerProvider(algorithmURI, MISSING_PROVIDER);
+            XMLStreamException e =
+                assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
+            assertMissingProvider(e);
+
+            registerProvider(algorithmURI, "BC");
+            Document decrypted = decryptUsingStax(document, kp.getPrivate());
+            assertEquals(0, decrypted.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedData").getLength());
+        } finally {
+            JCEMapper.registerDefaultAlgorithms();
+        }
     }
 
     private static String causeMessages(Throwable t) {

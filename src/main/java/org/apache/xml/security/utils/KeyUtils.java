@@ -402,11 +402,32 @@ public class KeyUtils {
     public static KemEncapsulation kemEncapsulate(PublicKey recipientPublicKey, String kemAlgorithmURI,
                                                    KeyDerivationParameters keyDerivationParameter)
             throws XMLEncryptionException {
+        return kemEncapsulate(recipientPublicKey, kemAlgorithmURI, keyDerivationParameter, null);
+    }
+
+    /**
+     * As {@link #kemEncapsulate(PublicKey, String, KeyDerivationParameters)}, with the KEM taken from
+     * the given JCE provider.
+     *
+     * @param recipientPublicKey the recipient's KEM public key
+     * @param kemAlgorithmURI the KEM algorithm URI (e.g. {@code ALGO_ID_KEYTRANSPORT_MLKEM_512})
+     * @param keyDerivationParameter the key derivation parameters used to derive the AES key-wrap key
+     *                                from the KEM shared secret
+     * @param provider the name of the JCE provider of the KEM, or {@code null} for the default
+     *                 provider selection
+     * @return the KEM encapsulation (C0) and the derived AES key-wrap key
+     * @throws XMLEncryptionException as for {@link #kemEncapsulate(PublicKey, String, KeyDerivationParameters)},
+     *          or if the provider is not installed or does not supply the KEM algorithm
+     */
+    public static KemEncapsulation kemEncapsulate(PublicKey recipientPublicKey, String kemAlgorithmURI,
+                                                   KeyDerivationParameters keyDerivationParameter,
+                                                   String provider)
+            throws XMLEncryptionException {
         validateKemAlgorithm(kemAlgorithmURI);
         try {
             String jceKemName = JCEMapper.translateURItoJCEID(kemAlgorithmURI);
             KemApi api = KemApi.get();
-            Object kem = api.getInstance.invoke(null, jceKemName);
+            Object kem = api.newKem(jceKemName, provider);
             Object encapsulator = api.newEncapsulator.invoke(kem, recipientPublicKey);
             Object encapsulated = api.encapsulate.invoke(encapsulator);
             byte[] c0 = (byte[]) api.encapsulation.invoke(encapsulated);
@@ -443,11 +464,35 @@ public class KeyUtils {
     public static KemDecapsulation kemDecapsulate(PrivateKey recipientPrivateKey, String kemAlgorithmURI,
                                                    byte[] combinedCiphertext, KeyDerivationParameters keyDerivationParameter)
             throws XMLEncryptionException {
+        return kemDecapsulate(recipientPrivateKey, kemAlgorithmURI, combinedCiphertext, keyDerivationParameter, null);
+    }
+
+    /**
+     * As {@link #kemDecapsulate(PrivateKey, String, byte[], KeyDerivationParameters)}, with the KEM
+     * taken from the given JCE provider.
+     *
+     * @param recipientPrivateKey the recipient's KEM private key
+     * @param kemAlgorithmURI the KEM algorithm URI (e.g. {@code ALGO_ID_KEYTRANSPORT_MLKEM_512})
+     * @param combinedCiphertext the concatenation of the KEM encapsulation (C0) and the AES-wrapped
+     *                            CEK (C1), as read from {@code xenc:CipherValue}
+     * @param keyDerivationParameter the key derivation parameters used to derive the AES key-wrap key
+     *                                from the KEM shared secret
+     * @param provider the name of the JCE provider of the KEM, or {@code null} for the default
+     *                 provider selection
+     * @return the derived AES key-wrap key, and the remaining AES-wrapped CEK bytes (C1)
+     * @throws XMLEncryptionException as for
+     *          {@link #kemDecapsulate(PrivateKey, String, byte[], KeyDerivationParameters)}, or if the
+     *          provider is not installed or does not supply the KEM algorithm
+     */
+    public static KemDecapsulation kemDecapsulate(PrivateKey recipientPrivateKey, String kemAlgorithmURI,
+                                                   byte[] combinedCiphertext, KeyDerivationParameters keyDerivationParameter,
+                                                   String provider)
+            throws XMLEncryptionException {
         validateKemAlgorithm(kemAlgorithmURI);
         try {
             String jceKemName = JCEMapper.translateURItoJCEID(kemAlgorithmURI);
             KemApi api = KemApi.get();
-            Object kem = api.getInstance.invoke(null, jceKemName);
+            Object kem = api.newKem(jceKemName, provider);
             Object decapsulator = api.newDecapsulator.invoke(kem, recipientPrivateKey);
             int encapsulationSize = (int) api.encapsulationSize.invoke(decapsulator);
             if (combinedCiphertext.length < encapsulationSize) {
@@ -523,6 +568,7 @@ public class KeyUtils {
         }
 
         private final Method getInstance;
+        private final Method getInstanceFromProvider;
         private final Method newEncapsulator;
         private final Method newDecapsulator;
         private final Method encapsulate;
@@ -537,6 +583,7 @@ public class KeyUtils {
             Class<?> decapsulatorClass = Class.forName(KEM_DECAPSULATOR_CLASS);
             Class<?> encapsulatedClass = Class.forName(KEM_ENCAPSULATED_CLASS);
             getInstance = kemClass.getMethod("getInstance", String.class);
+            getInstanceFromProvider = kemClass.getMethod("getInstance", String.class, String.class);
             newEncapsulator = kemClass.getMethod("newEncapsulator", PublicKey.class);
             newDecapsulator = kemClass.getMethod("newDecapsulator", PrivateKey.class);
             encapsulate = encapsulatorClass.getMethod("encapsulate");
@@ -544,6 +591,13 @@ public class KeyUtils {
             key = encapsulatedClass.getMethod("key");
             encapsulationSize = decapsulatorClass.getMethod("encapsulationSize");
             decapsulate = decapsulatorClass.getMethod("decapsulate", byte[].class);
+        }
+
+        /** {@code KEM.getInstance(algorithm)}, or {@code KEM.getInstance(algorithm, provider)} for a named provider. */
+        Object newKem(String jceKemName, String provider) throws ReflectiveOperationException {
+            return provider == null
+                ? getInstance.invoke(null, jceKemName)
+                : getInstanceFromProvider.invoke(null, jceKemName, provider);
         }
 
         static KemApi get() throws ReflectiveOperationException {
