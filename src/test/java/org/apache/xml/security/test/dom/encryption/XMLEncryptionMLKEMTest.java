@@ -43,6 +43,7 @@ import org.apache.xml.security.signature.XMLSignature;
 import org.apache.xml.security.testutils.JDKTestUtils;
 import org.apache.xml.security.utils.EncryptionConstants;
 import org.apache.xml.security.utils.KeyUtils;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,13 @@ class XMLEncryptionMLKEMTest {
             mlKemAvailable = true;
         } catch (Exception | LinkageError e) {
             mlKemAvailable = false;
+        }
+    }
+
+    @AfterAll
+    static void cleanup() {
+        if (JDKTestUtils.isAuxiliaryProviderRegistered()) {
+            JDKTestUtils.unregisterAuxiliaryProvider();
         }
     }
 

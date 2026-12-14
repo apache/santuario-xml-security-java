@@ -62,6 +62,7 @@ import org.apache.xml.security.test.stax.utils.XmlReaderToWriter;
 import org.apache.xml.security.testutils.JDKTestUtils;
 import org.apache.xml.security.utils.EncryptionConstants;
 import org.apache.xml.security.utils.XMLUtils;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -112,6 +113,13 @@ class StaxMLKEMEncryptionTest {
             mlKemAvailable = true;
         } catch (Exception | LinkageError e) {
             mlKemAvailable = false;
+        }
+    }
+
+    @AfterAll
+    static void cleanup() {
+        if (JDKTestUtils.isAuxiliaryProviderRegistered()) {
+            JDKTestUtils.unregisterAuxiliaryProvider();
         }
     }
 
