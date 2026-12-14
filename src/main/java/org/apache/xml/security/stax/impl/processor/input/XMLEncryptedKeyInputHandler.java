@@ -291,13 +291,7 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                             LOG.log(Level.WARNING, "Unwrapping of the encrypted key failed with error: "
                                 + e.getMessage() + ". Generating a faked one to mitigate timing attacks.");
 
-                            int keyLength = JCEMapper.getKeyLengthFromURI(symmetricAlgorithmURI);
-                            if (keyLength <= 0) {
-                                // e.g. HMAC algorithms, which accept a key of any length: an empty
-                                // key would fail in a way a wrong key of normal length does not
-                                keyLength = DEFAULT_FAKE_KEY_LENGTH;
-                            }
-                            this.decryptedKey = XMLSecurityConstants.generateBytes(keyLength / 8);
+                            this.decryptedKey = generateFakeKey(symmetricAlgorithmURI);
                             return this.decryptedKey;
                         }
                     }
@@ -387,8 +381,7 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                                 LOG.log(Level.WARNING, "Unwrapping of the encrypted key failed with error: "
                                     + e.getMessage() + ". Generating a faked one to mitigate timing attacks.");
 
-                                int keyLength = JCEMapper.getKeyLengthFromURI(symmetricAlgorithmURI);
-                                return XMLSecurityConstants.generateBytes(keyLength / 8);
+                                return generateFakeKey(symmetricAlgorithmURI);
                             }
                         } catch (XMLSecurityException e) {
                             throw e;
@@ -481,6 +474,24 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
         } catch (NoSuchAlgorithmException e) {
             throw new XMLSecurityException(e);
         }
+    }
+
+    /**
+     * Generates a random key to use in place of an EncryptedKey that could not be unwrapped, so
+     * that a failed unwrap is not distinguishable from a wrong key.
+     *
+     * @param symmetricAlgorithmURI the algorithm the unwrapped key is for
+     * @return a random key of the length of that algorithm, or of {@value #DEFAULT_FAKE_KEY_LENGTH}
+     *         bits for an algorithm without a fixed key length
+     */
+    private static byte[] generateFakeKey(String symmetricAlgorithmURI) throws XMLSecurityException {
+        int keyLength = JCEMapper.getKeyLengthFromURI(symmetricAlgorithmURI);
+        if (keyLength <= 0) {
+            // e.g. HMAC algorithms, which accept a key of any length: an empty
+            // key would fail in a way a wrong key of normal length does not
+            keyLength = DEFAULT_FAKE_KEY_LENGTH;
+        }
+        return XMLSecurityConstants.generateBytes(keyLength / 8);
     }
 
     /**
