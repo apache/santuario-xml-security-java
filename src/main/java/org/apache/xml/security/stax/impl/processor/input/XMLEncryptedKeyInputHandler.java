@@ -368,12 +368,23 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
 
                             // a missing KEM API or a CipherValue shorter than the encapsulation is an error;
                             // ML-KEM decapsulation itself does not fail for a wrong ciphertext or key, so only
-                            // the unwrap below can and gets the faked key
+                            // the unwrap below can and gets the faked key. The KEM and the key-wrap algorithm
+                            // use the JCE provider configured for their URI, if any, as every other algorithm
+                            // in the StAX stack does
                             KeyUtils.KemDecapsulation kemResult = KeyUtils.kemDecapsulate(
-                                    (PrivateKey) wrapKeyToken, kemAlgorithm, encryptedBytes, kdp);
+                                    (PrivateKey) wrapKeyToken, kemAlgorithm, encryptedBytes, kdp,
+                                    JCEMapper.getJCEProviderFromURI(kemAlgorithm));
+                            String jceWrapId = JCEMapper.translateURItoJCEID(dataEncapsulationAlgorithm);
+                            String jceWrapProvider = JCEMapper.getJCEProviderFromURI(dataEncapsulationAlgorithm);
+                            Cipher cipher;
                             try {
-                                String jceWrapId = JCEMapper.translateURItoJCEID(dataEncapsulationAlgorithm);
-                                Cipher cipher = Cipher.getInstance(jceWrapId);
+                                cipher = jceWrapProvider == null
+                                    ? Cipher.getInstance(jceWrapId) : Cipher.getInstance(jceWrapId, jceWrapProvider);
+                            } catch (GeneralSecurityException e) {
+                                // a missing or unsuitable provider is a configuration error, not a failed unwrap
+                                throw new XMLSecurityException(e);
+                            }
+                            try {
                                 cipher.init(Cipher.UNWRAP_MODE, kemResult.getWrapKey());
                                 Key key = cipher.unwrap(kemResult.getWrappedKey(), "AES", Cipher.SECRET_KEY);
                                 return key.getEncoded();

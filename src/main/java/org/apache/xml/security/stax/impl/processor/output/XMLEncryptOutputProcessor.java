@@ -389,10 +389,15 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
                         // Encapsulate a shared secret to the recipient's KEM public key, derive the
                         // AES key-wrap key from it, and wrap the CEK with that key. CipherValue holds
                         // the concatenation of the KEM encapsulation (C0) and the wrapped CEK (C1).
-                        KeyUtils.KemEncapsulation kemResult = KeyUtils.kemEncapsulate(pubKey, kemAlgorithm, kdfParams);
+                        // the JCE providers configured for the KEM and the key-wrap algorithm, if any,
+                        // as for every other algorithm in the StAX stack
+                        KeyUtils.KemEncapsulation kemResult = KeyUtils.kemEncapsulate(pubKey, kemAlgorithm, kdfParams,
+                                JCEMapper.getJCEProviderFromURI(kemAlgorithm));
                         try {
                             String jceWrapId = JCEMapper.translateURItoJCEID(dataEncapsulationAlgorithm);
-                            Cipher wrapCipher = Cipher.getInstance(jceWrapId);
+                            String jceWrapProvider = JCEMapper.getJCEProviderFromURI(dataEncapsulationAlgorithm);
+                            Cipher wrapCipher = jceWrapProvider == null
+                                ? Cipher.getInstance(jceWrapId) : Cipher.getInstance(jceWrapId, jceWrapProvider);
                             wrapCipher.init(Cipher.WRAP_MODE, kemResult.getWrapKey());
                             byte[] wrappedKey = wrapCipher.wrap(sessionKey);
 
@@ -403,7 +408,7 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
 
                             createCharactersAndOutputAsEvent(outputProcessorChain, XMLUtils.encodeToString(combined));
                         } catch (NoSuchPaddingException | NoSuchAlgorithmException | InvalidKeyException
-                                | IllegalBlockSizeException e) {
+                                | IllegalBlockSizeException | NoSuchProviderException e) {
                             throw new XMLSecurityException(e);
                         }
 
