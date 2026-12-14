@@ -78,6 +78,8 @@
    <SignatureAlgorithms>
       <SignatureAlgorithm URI="http://www.w3.org/2000/09/xmldsig#dsa-sha1"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureDSA" />
+      <SignatureAlgorithm URI="http://www.w3.org/2009/xmldsig11#dsa-sha256"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureDSA$SHA256" />
       <SignatureAlgorithm URI="http://www.w3.org/2000/09/xmldsig#rsa-sha1"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureBaseRSA$SignatureRSASHA1" />
       <SignatureAlgorithm URI="http://www.w3.org/2000/09/xmldsig#hmac-sha1"
@@ -115,6 +117,8 @@
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureBaseRSA$SignatureRSASHA3_384MGF1" />
       <SignatureAlgorithm URI="http://www.w3.org/2007/05/xmldsig-more#sha3-512-rsa-MGF1"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureBaseRSA$SignatureRSASHA3_512MGF1" />
+      <SignatureAlgorithm URI="http://www.w3.org/2007/05/xmldsig-more#rsa-pss"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureBaseRSA$SignatureRSASSAPSS" />
                           
       <SignatureAlgorithm URI="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureECDSA$SignatureECDSASHA1" />
@@ -128,16 +132,33 @@
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureECDSA$SignatureECDSASHA512" />
       <SignatureAlgorithm URI="http://www.w3.org/2007/05/xmldsig-more#ecdsa-ripemd160"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureECDSA$SignatureECDSARIPEMD160" />
+      <SignatureAlgorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-224"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureECDSA$SignatureECDSASHA3_224" />
+      <SignatureAlgorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-256"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureECDSA$SignatureECDSASHA3_256" />
+      <SignatureAlgorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-384"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureECDSA$SignatureECDSASHA3_384" />
+      <SignatureAlgorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-512"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureECDSA$SignatureECDSASHA3_512" />
 
       <SignatureAlgorithm URI="http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureEDDSA$SignatureEd25519" />
       <SignatureAlgorithm URI="http://www.w3.org/2021/04/xmldsig-more#eddsa-ed448"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureEDDSA$SignatureEd448" />
-                          
+
+      <SignatureAlgorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureMLDSA$SignatureMLDSA44" />
+      <SignatureAlgorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureMLDSA$SignatureMLDSA65" />
+      <SignatureAlgorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.SignatureMLDSA$SignatureMLDSA87" />
+
       <SignatureAlgorithm URI="http://www.w3.org/2001/04/xmldsig-more#hmac-md5"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.IntegrityHmac$IntegrityHmacMD5" />
       <SignatureAlgorithm URI="http://www.w3.org/2001/04/xmldsig-more#hmac-ripemd160"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.IntegrityHmac$IntegrityHmacRIPEMD160" />
+      <SignatureAlgorithm URI="http://www.w3.org/2001/04/xmldsig-more#hmac-sha224"
+                          JAVACLASS="org.apache.xml.security.algorithms.implementations.IntegrityHmac$IntegrityHmacSHA224" />
       <SignatureAlgorithm URI="http://www.w3.org/2001/04/xmldsig-more#hmac-sha256"
                           JAVACLASS="org.apache.xml.security.algorithms.implementations.IntegrityHmac$IntegrityHmacSHA256" />
       <SignatureAlgorithm URI="http://www.w3.org/2001/04/xmldsig-more#hmac-sha384"
@@ -229,6 +250,14 @@
                     RequirementLevel="REQUIRED"
                     RequiredKey="DSA"
                     JCEName="SHA1withDSA"/>
+
+         <Algorithm URI="http://www.w3.org/2009/xmldsig11#dsa-sha256"
+                    Description="Digital Signature Algorithm with SHA-256 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.w3.org/TR/xmldsig-core1/#sec-DSA"
+                    RequiredKey="DSA"
+                    JCEName="SHA256withDSA"/>
 
          <Algorithm URI="http://www.w3.org/2001/04/xmldsig-more#rsa-md5"
                     Description="RSA Signature with MD5 message digest"
@@ -323,6 +352,46 @@
                     SpecificationURL="http://www.ietf.org/rfc/rfc6931.txt"
                     RequiredKey="RSA"
                     JCEName="SHA512withRSAandMGF1"/>
+
+         <Algorithm URI="http://www.w3.org/2007/05/xmldsig-more#sha3-224-rsa-MGF1"
+                    Description="RSASSA-PSS Signature with SHA3-224 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="http://www.ietf.org/rfc/rfc6931.txt"
+                    RequiredKey="RSA"
+                    JCEName="SHA3-224withRSAandMGF1"/>
+
+         <Algorithm URI="http://www.w3.org/2007/05/xmldsig-more#sha3-256-rsa-MGF1"
+                    Description="RSASSA-PSS Signature with SHA3-256 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="http://www.ietf.org/rfc/rfc6931.txt"
+                    RequiredKey="RSA"
+                    JCEName="SHA3-256withRSAandMGF1"/>
+
+         <Algorithm URI="http://www.w3.org/2007/05/xmldsig-more#sha3-384-rsa-MGF1"
+                    Description="RSASSA-PSS Signature with SHA3-384 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="http://www.ietf.org/rfc/rfc6931.txt"
+                    RequiredKey="RSA"
+                    JCEName="SHA3-384withRSAandMGF1"/>
+
+         <Algorithm URI="http://www.w3.org/2007/05/xmldsig-more#sha3-512-rsa-MGF1"
+                    Description="RSASSA-PSS Signature with SHA3-512 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="http://www.ietf.org/rfc/rfc6931.txt"
+                    RequiredKey="RSA"
+                    JCEName="SHA3-512withRSAandMGF1"/>
+
+         <Algorithm URI="http://www.w3.org/2007/05/xmldsig-more#rsa-pss"
+                    Description="RSASSA-PSS Signature with the parameters given in the SignatureMethod"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="http://www.ietf.org/rfc/rfc6931.txt"
+                    RequiredKey="RSA"
+                    JCEName="RSASSA-PSS"/>
                     
          <Algorithm URI="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1"
                     Description="ECDSA Signature with SHA-1 message digest"
@@ -371,7 +440,77 @@
                     SpecificationURL="https://tools.ietf.org/html/rfc6931"
                     RequiredKey="EC"
                     JCEName="RIPEMD160withECDSA"/>
-                    
+
+         <Algorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-224"
+                    Description="ECDSA Signature with SHA3-224 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.rfc-editor.org/rfc/rfc9231"
+                    RequiredKey="EC"
+                    JCEName="SHA3-224withECDSA"/>
+
+         <Algorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-256"
+                    Description="ECDSA Signature with SHA3-256 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.rfc-editor.org/rfc/rfc9231"
+                    RequiredKey="EC"
+                    JCEName="SHA3-256withECDSA"/>
+
+         <Algorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-384"
+                    Description="ECDSA Signature with SHA3-384 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.rfc-editor.org/rfc/rfc9231"
+                    RequiredKey="EC"
+                    JCEName="SHA3-384withECDSA"/>
+
+         <Algorithm URI="http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-512"
+                    Description="ECDSA Signature with SHA3-512 message digest"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.rfc-editor.org/rfc/rfc9231"
+                    RequiredKey="EC"
+                    JCEName="SHA3-512withECDSA"/>
+
+         <Algorithm URI="http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519"
+                    Description="EdDSA Signature using Ed25519"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.rfc-editor.org/rfc/rfc9231"
+                    RequiredKey="Ed25519"
+                    JCEName="Ed25519"/>
+
+         <Algorithm URI="http://www.w3.org/2021/04/xmldsig-more#eddsa-ed448"
+                    Description="EdDSA Signature using Ed448"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.rfc-editor.org/rfc/rfc9231"
+                    RequiredKey="Ed448"
+                    JCEName="Ed448"/>
+
+         <!-- ML-DSA (FIPS 204) Signature Algorithms, URIs per draft-eastlake-rfc9231bis-xmlsec-uris-09 section 3.3.15 -->
+         <Algorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44"
+                    Description="ML-DSA-44 Signature (FIPS 204, NIST security level 2)"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    RequiredKey="ML-DSA-44"
+                    JCEName="ML-DSA-44"/>
+
+         <Algorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65"
+                    Description="ML-DSA-65 Signature (FIPS 204, NIST security level 3)"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    RequiredKey="ML-DSA-65"
+                    JCEName="ML-DSA-65"/>
+
+         <Algorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87"
+                    Description="ML-DSA-87 Signature (FIPS 204, NIST security level 5)"
+                    AlgorithmClass="Signature"
+                    RequirementLevel="OPTIONAL"
+                    RequiredKey="ML-DSA-87"
+                    JCEName="ML-DSA-87"/>
+
          <!-- MAC Algorithms -->
          <Algorithm URI="http://www.w3.org/2001/04/xmldsig-more#hmac-md5"
                     Description="Message Authentication code using MD5"
@@ -555,6 +694,36 @@
                     RequirementLevel="OPTIONAL"
                     RequiredKey="RSA"
                     JCEName="RSA/ECB/OAEPPadding"/>
+
+         <!-- ML-KEM (FIPS 203) Key Transport Algorithms, URIs per draft-eastlake-rfc9231bis-xmlsec-uris-09 -->
+         <Algorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-kem-512"
+                    Description="Key Transport ML-KEM-512 (FIPS 203)"
+                    AlgorithmClass="KeyTransport"
+                    RequirementLevel="OPTIONAL"
+                    RequiredKey="ML-KEM-512"
+                    JCEName="ML-KEM-512"/>
+
+         <Algorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-kem-768"
+                    Description="Key Transport ML-KEM-768 (FIPS 203)"
+                    AlgorithmClass="KeyTransport"
+                    RequirementLevel="OPTIONAL"
+                    RequiredKey="ML-KEM-768"
+                    JCEName="ML-KEM-768"/>
+
+         <Algorithm URI="http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024"
+                    Description="Key Transport ML-KEM-1024 (FIPS 203)"
+                    AlgorithmClass="KeyTransport"
+                    RequirementLevel="OPTIONAL"
+                    RequiredKey="ML-KEM-1024"
+                    JCEName="ML-KEM-1024"/>
+
+         <Algorithm URI="http://www.w3.org/2010/xmlsec-ghc#generic-hybrid"
+                    Description="Generic Hybrid Cipher"
+                    AlgorithmClass="KeyTransport"
+                    RequirementLevel="OPTIONAL"
+                    SpecificationURL="https://www.w3.org/TR/xmlsec-generic-hybrid/"
+                    RequiredKey=""
+                    JCEName=""/>
 
          <Algorithm URI="http://www.w3.org/2001/04/xmlenc#dh"
                     Description="Key Agreement Diffie-Hellman"

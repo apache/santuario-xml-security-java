@@ -20,6 +20,7 @@ package org.apache.xml.security.test.dom;
 
 
 import java.io.InputStream;
+import java.security.Security;
 
 import org.apache.xml.security.Init;
 import org.apache.xml.security.algorithms.JCEMapper;
@@ -72,6 +73,28 @@ class InitTest {
         // Test that initialization seems to have happened OK
         new SignatureAlgorithm(TestUtils.newDocument(), XMLSignature.ALGO_ID_SIGNATURE_RSA_SHA256);
         assertEquals("MessageDigest", JCEMapper.getAlgorithmClassFromURI(MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA256));
+
+        // The EdDSA and ML-DSA signature algorithms are configured in the file, as by default
+        String[][] signatureAlgorithms = {
+            {XMLSignature.ALGO_ID_SIGNATURE_EDDSA_ED25519, "Ed25519"},
+            {XMLSignature.ALGO_ID_SIGNATURE_EDDSA_ED448, "Ed448"},
+            {XMLSignature.ALGO_ID_SIGNATURE_MLDSA_44, "ML-DSA-44"},
+            {XMLSignature.ALGO_ID_SIGNATURE_MLDSA_65, "ML-DSA-65"},
+            {XMLSignature.ALGO_ID_SIGNATURE_MLDSA_87, "ML-DSA-87"},
+        };
+        for (String[] algorithm : signatureAlgorithms) {
+            String uri = algorithm[0];
+            String jceName = algorithm[1];
+            assertEquals(jceName, JCEMapper.translateURItoJCEID(uri), uri);
+            assertEquals("Signature", JCEMapper.getAlgorithmClassFromURI(uri), uri);
+            assertEquals(jceName, JCEMapper.getJCEKeyAlgorithmFromURI(uri), uri);
+            // Instantiating the algorithm needs a provider for it: Ed25519 and Ed448 need
+            // JDK 15+, ML-DSA JDK 24+ (or a backport), unless BouncyCastle is installed
+            if (Security.getProviders("Signature." + jceName) != null) {
+                SignatureAlgorithm signatureAlgorithm = new SignatureAlgorithm(TestUtils.newDocument(), uri);
+                assertEquals(uri, signatureAlgorithm.getURI());
+            }
+        }
     }
 
     @Test
