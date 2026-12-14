@@ -574,6 +574,43 @@ class XMLEncryptionMLKEMTest {
         assertTrue(e.getMessage().contains("Unsupported KeyWrap Algorithm"), e.getMessage());
     }
 
+    /**
+     * ML-KEM is only a Key Encapsulation Method inside a Generic Hybrid Cipher: an XMLCipher cannot be
+     * initialised with it as a key transport algorithm.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_512,
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768,
+        EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024
+    })
+    void testMLKEMTopLevelTransformationRejected(String keyEncapsulationUri) throws Exception {
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> XMLCipher.getInstance(keyEncapsulationUri));
+        assertTrue(e.getMessage().contains("GenericHybridCipherMethod"), e.getMessage());
+    }
+
+    /**
+     * An EncryptedKey that names ML-KEM as its top-level EncryptionMethod algorithm is rejected, rather
+     * than handed to whatever JCE Cipher the provider registers under the ML-KEM name.
+     */
+    @Test
+    void testMLKEMTopLevelEncryptedKeyAlgorithmRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+        Element encryptedKey = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedKey").item(0);
+        Element encMethod = (Element) encryptedKey.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptionMethod").item(0);
+        encMethod.setAttributeNS(null, "Algorithm", EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+
+        XMLEncryptionException e =
+            assertThrows(XMLEncryptionException.class, () -> decryptDocument(encDoc, kp.getPrivate()));
+        assertTrue(e.getMessage().contains("GenericHybridCipherMethod"), e.getMessage());
+    }
+
     /** Encrypts with an HKDF that carries explicit Salt and Info elements, so they exist to mutate. */
     private byte[] encryptToRecipientWithHkdfSaltAndInfo(PublicKey pubKey) throws Exception {
         int wrapKeyBitLength = KeyUtils.getAESKeyBitSizeForWrapAlgorithm(EncryptionConstants.ALGO_ID_KEYWRAP_AES256);

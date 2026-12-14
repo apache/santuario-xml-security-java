@@ -65,6 +65,7 @@ import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.w3c.dom.Document;
@@ -437,6 +438,54 @@ class StaxMLKEMEncryptionTest {
                 assertNotEquals(unsupportedKem, ((AlgorithmSuiteSecurityEvent) event).getAlgorithmURI());
             }
         }
+    }
+
+    /**
+     * ML-KEM is only accepted as the KeyEncapsulationMethod of a Generic Hybrid Cipher: an EncryptedKey
+     * that names it as its top-level EncryptionMethod algorithm is rejected, rather than handed to
+     * whatever JCE Cipher the provider registers under the ML-KEM name.
+     */
+    @Test
+    void testMLKEMStaxInboundTopLevelKemAlgorithmRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+        Element encryptedKey = (Element) document.getElementsByTagNameNS(
+            EncryptionConstants.EncryptionSpecNS, "EncryptedKey").item(0);
+        Element encMethod = (Element) encryptedKey.getElementsByTagNameNS(
+            EncryptionConstants.EncryptionSpecNS, "EncryptionMethod").item(0);
+        encMethod.setAttributeNS(null, "Algorithm", EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+
+        XMLStreamException e =
+            assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
+        assertTrue(causeMessages(e).contains("GenericHybridCipherMethod"), causeMessages(e));
+    }
+
+    /**
+     * Encrypting with an ML-KEM URI as the key transport algorithm is rejected: ML-KEM must be
+     * configured as the key encapsulation algorithm of the generic-hybrid key transport algorithm.
+     */
+    @Test
+    void testMLKEMStaxOutboundTopLevelKemAlgorithmRejected() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+        XMLSecurityProperties properties = new XMLSecurityProperties();
+        List<XMLSecurityConstants.Action> actions = new ArrayList<>();
+        actions.add(XMLSecurityConstants.ENCRYPTION);
+        properties.setActions(actions);
+        KeyGenerator keygen = KeyGenerator.getInstance("AES");
+        keygen.init(256);
+        properties.setEncryptionKey(keygen.generateKey());
+        properties.setEncryptionSymAlgorithm("http://www.w3.org/2009/xmlenc11#aes256-gcm");
+        properties.setEncryptionKeyTransportAlgorithm(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+        properties.setEncryptionTransportKey(keyPairs.get("ML-KEM-768").getPublic());
+        properties.addEncryptionPart(
+            new SecurePart(new QName("urn:example:po", "PaymentInfo"), SecurePart.Modifier.Element));
+
+        Exception e = assertThrows(Exception.class,
+            () -> process("ie/baltimore/merlin-examples/merlin-xmlenc-five/plaintext.xml", properties));
+        assertTrue(causeMessages(e).contains("GenericHybridCipherMethod"), causeMessages(e));
     }
 
     /**

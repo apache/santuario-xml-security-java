@@ -203,6 +203,10 @@ public class XMLEncryptedKeyInputHandler extends AbstractInputSecurityHeaderHand
                                     wrappingSecurityToken, correlationID, algorithmUsage, symmetricAlgorithmURI);
                         }
 
+                        // ML-KEM is only accepted nested inside GenericHybridCipherMethod, never as
+                        // the top-level EncryptionMethod algorithm of an EncryptedKey
+                        KeyUtils.validateNotKemAlgorithm(algorithmURI);
+
                         String jceName = JCEMapper.translateURItoJCEID(algorithmURI);
                         String jceProvider = JCEMapper.getJCEProviderFromURI(algorithmURI);
                         if (jceName == null) {
