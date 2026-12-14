@@ -612,7 +612,9 @@ class StaxMLKEMEncryptionTest {
                 assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
             assertMissingProvider(e);
 
-            registerProvider(algorithmURI, "BC");
+            String installed = Security.getProviders(
+                    EncryptionConstants.ALGO_ID_KEYWRAP_AES256.equals(algorithmURI) ? "Cipher.AESWrap" : "KEM.ML-KEM")[0].getName();
+            registerProvider(algorithmURI, installed);
             Document decrypted = decryptUsingStax(document, kp.getPrivate());
             assertEquals(0, decrypted.getElementsByTagNameNS(
                 EncryptionConstants.EncryptionSpecNS, "EncryptedData").getLength());
