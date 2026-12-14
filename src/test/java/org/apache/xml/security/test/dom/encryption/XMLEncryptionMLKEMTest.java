@@ -23,9 +23,11 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.Security;
 import java.security.spec.AlgorithmParameterSpec;
 import java.util.Base64;
-
+import java.util.HashMap;
+import java.util.Map;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -38,6 +40,7 @@ import org.apache.xml.security.encryption.params.HKDFParams;
 import org.apache.xml.security.encryption.params.KeyEncapsulationParameters;
 import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.signature.XMLSignature;
+import org.apache.xml.security.testutils.JDKTestUtils;
 import org.apache.xml.security.utils.EncryptionConstants;
 import org.apache.xml.security.utils.KeyUtils;
 import org.junit.jupiter.api.Assumptions;
@@ -76,7 +79,7 @@ class XMLEncryptionMLKEMTest {
     /** Namespace of the HKDFParams / Salt / Info elements (xmldsig-more, 2021). */
     private static final String XMLDSIG_MORE_NS = "http://www.w3.org/2021/04/xmldsig-more#";
 
-    private static java.util.Map<String, KeyPair> keyPairs = new java.util.HashMap<>();
+    private static Map<String, KeyPair> keyPairs = new HashMap<>();
 
     @BeforeAll
     static void setUp() {
@@ -84,13 +87,20 @@ class XMLEncryptionMLKEMTest {
 
         // probe ML-KEM here rather than failing deep inside encryptKey
         try {
-            // ML-KEM (JEP 496) is only available since Java 24, 21.0.13 and 17.0.21
+
+            // javax.crypto.KEM (JEP 452) is only available since Java SE 21 and in SE 17 MR 1
+            Class.forName("javax.crypto.KEM");
+
+            // register BC provider if ML-KEM (JEP 496) is not available
+            if (Security.getProviders("KeyPairGenerator.ML-KEM") == null) {
+                JDKTestUtils.registerAuxiliaryProvider();
+            }
+
             for (String alg : new String[]{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}) {
                 KeyPairGenerator kpg = KeyPairGenerator.getInstance(alg);
                 keyPairs.put(alg, kpg.generateKeyPair());
             }
-            // javax.crypto.KEM (JEP 452) is only available since Java 21 and 17.0.13 (SE 17 MR 1)
-            Class.forName("javax.crypto.KEM");
+
             mlKemAvailable = true;
         } catch (Exception | LinkageError e) {
             mlKemAvailable = false;
@@ -104,7 +114,7 @@ class XMLEncryptionMLKEMTest {
         EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024 + ",ML-KEM-1024",
     })
     void testMLKEMEncryptDecrypt(String keyEncapsulationUri, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         PublicKey  pubKey  = keyPairs.get(jcaAlgorithm).getPublic();
         PrivateKey privKey = keyPairs.get(jcaAlgorithm).getPrivate();
@@ -205,7 +215,7 @@ class XMLEncryptionMLKEMTest {
     })
     void testMLKEMWrongRecipientPrivateKeyFailsCleanly(String keyEncapsulationUri, String jcaAlgorithm)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         PublicKey recipientAPub = keyPairs.get(jcaAlgorithm).getPublic();
         byte[] encryptedXml = encryptToRecipient(recipientAPub, keyEncapsulationUri);
@@ -244,7 +254,7 @@ class XMLEncryptionMLKEMTest {
         EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024 + ",ML-KEM-1024",
     })
     void testMLKEMTruncatedEncapsulationRejected(String keyEncapsulationUri, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         PrivateKey privKey = keyPairs.get(jcaAlgorithm).getPrivate();
         PublicKey pubKey = keyPairs.get(jcaAlgorithm).getPublic();
@@ -350,7 +360,7 @@ class XMLEncryptionMLKEMTest {
     })
     void testMLKEMMalformedKeyTransportMetadataRejected(String namespace, String localName, String badText)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipientWithHkdfSaltAndInfo(kp.getPublic()));
@@ -367,7 +377,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMChildlessKeyLenRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -389,7 +399,7 @@ class XMLEncryptionMLKEMTest {
     @ParameterizedTest
     @CsvSource({"200000000", "268435456", "16", "0", "-1"})
     void testMLKEMKeyLenMustMatchDataEncapsulation(String keyLen) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -409,7 +419,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMDecryptKeyChecksDataEncapsulationAlgorithm() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -438,7 +448,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testGenericHybridEncryptedDataAlgorithmRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -463,7 +473,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMMissingDataEncapsulationMethodRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -483,7 +493,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMEncryptedKeyRequiresPrivateKey() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -511,7 +521,7 @@ class XMLEncryptionMLKEMTest {
     @ParameterizedTest
     @CsvSource({"128", "192", "512"})
     void testMLKEMEncryptKeyDerivationLengthMustMatchKeyWrap(int keyBitLength) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
         KeyGenerator kg = KeyGenerator.getInstance("AES");
@@ -532,7 +542,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMEncryptRequiresAesKeyWrap() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java 21.0.13+ or 17.0.21+");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
         KeyGenerator kg = KeyGenerator.getInstance("AES");

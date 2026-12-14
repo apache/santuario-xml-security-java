@@ -69,10 +69,6 @@ public class JDKTestUtils {
         return Runtime.version().feature();
     }
 
-    public static int getJDKUpdateVersion() {
-        return Runtime.version().update();
-    }
-
     public static synchronized Provider getAuxiliaryProvider() {
         if (auxiliaryProviderInitialized) {
             return auxiliaryProvider;
