@@ -87,6 +87,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StaxMLKEMEncryptionTest {
 
     private static boolean mlKemAvailable;
+    private static boolean auxiliaryProviderRegistered;
     private static final Map<String, KeyPair> keyPairs = new HashMap<>();
     private final XMLInputFactory xmlInputFactory;
 
@@ -103,6 +104,7 @@ class StaxMLKEMEncryptionTest {
             // register BC provider if ML-KEM (JEP 496) is not available
             if (Security.getProviders("KeyPairGenerator.ML-KEM") == null) {
                 JDKTestUtils.registerAuxiliaryProvider();
+                auxiliaryProviderRegistered = true;
             }
 
             for (String alg : new String[]{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}) {
@@ -118,7 +120,7 @@ class StaxMLKEMEncryptionTest {
 
     @AfterAll
     static void cleanup() {
-        if (JDKTestUtils.isAuxiliaryProviderRegistered()) {
+        if (auxiliaryProviderRegistered) {
             JDKTestUtils.unregisterAuxiliaryProvider();
         }
     }

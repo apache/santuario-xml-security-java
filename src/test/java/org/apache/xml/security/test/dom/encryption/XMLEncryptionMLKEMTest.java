@@ -75,6 +75,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class XMLEncryptionMLKEMTest {
 
+    private static boolean auxiliaryProviderRegistered;
     private static boolean mlKemAvailable;
 
     /** Namespace of the HKDFParams / Salt / Info elements (xmldsig-more, 2021). */
@@ -95,6 +96,7 @@ class XMLEncryptionMLKEMTest {
             // register BC provider if ML-KEM (JEP 496) is not available
             if (Security.getProviders("KeyPairGenerator.ML-KEM") == null) {
                 JDKTestUtils.registerAuxiliaryProvider();
+                auxiliaryProviderRegistered = true;
             }
 
             for (String alg : new String[]{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}) {
@@ -110,7 +112,7 @@ class XMLEncryptionMLKEMTest {
 
     @AfterAll
     static void cleanup() {
-        if (JDKTestUtils.isAuxiliaryProviderRegistered()) {
+        if (auxiliaryProviderRegistered) {
             JDKTestUtils.unregisterAuxiliaryProvider();
         }
     }
