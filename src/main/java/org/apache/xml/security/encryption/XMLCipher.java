@@ -3733,8 +3733,10 @@ public final class XMLCipher {
                         );
                     keyEncapsulationMethodElement.setAttributeNS(null, "Algorithm", keyEncapsulationAlgorithm);
                     if (keyEncapsulationKeyDerivationMethod instanceof ElementProxy) {
+                        // a copy, as for KeyInfo: appending the element itself would move it out of
+                        // an EncryptionMethod element martialled earlier
                         keyEncapsulationMethodElement.appendChild(
-                            ((ElementProxy) keyEncapsulationKeyDerivationMethod).getElement()
+                            ((ElementProxy) keyEncapsulationKeyDerivationMethod).getElement().cloneNode(true)
                         );
                     }
                     if (keyEncapsulationKeyLength > 0) {
