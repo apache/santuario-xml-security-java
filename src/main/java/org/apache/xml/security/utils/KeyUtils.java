@@ -546,7 +546,7 @@ public class KeyUtils {
     /**
      * The {@code javax.crypto.KEM} methods used for key encapsulation, looked up once rather than on
      * every call. The lookup runs the first time a KEM operation is used; if the KEM API is not
-     * available (before Java 21), the failure is kept and reported by every call to {@link #get()}.
+     * available (Java versions without JEP 452 support), the failure is kept and reported by every call to {@link #get()}.
      */
     private static final class KemApi {
 
