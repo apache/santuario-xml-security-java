@@ -129,7 +129,7 @@ class EncryptedKeyFakeKeyTest {
             KeyPair keyPair;
             try {
                 keyPair = KeyPairGenerator.getInstance("ML-KEM-768", "BC").generateKeyPair();
-                // javax.crypto.KEM (JEP 452) is only available since Java 21
+                // javax.crypto.KEM (JEP 452) is only available since Java SE 21 and in SE 17 MR 1
                 Class.forName("javax.crypto.KEM");
             } catch (Exception e) {
                 Assumptions.abort("ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
