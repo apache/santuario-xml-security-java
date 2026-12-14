@@ -139,6 +139,9 @@ public class XMLEncryptOutputProcessor extends AbstractEncryptOutputProcessor {
                         }
 
                         final String encryptionKeyTransportAlgorithm = getSecurityProperties().getEncryptionKeyTransportAlgorithm();
+                        // ML-KEM is only a Key Encapsulation Method inside a Generic Hybrid Cipher, never a
+                        // key transport algorithm in its own right
+                        KeyUtils.validateNotKemAlgorithm(encryptionKeyTransportAlgorithm);
 
                         PublicKey pubKey = keyWrappingToken.getPublicKey();
                         Key secretKey = keyWrappingToken.getSecretKey(encryptionKeyTransportAlgorithm);

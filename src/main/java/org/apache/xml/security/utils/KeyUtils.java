@@ -483,6 +483,22 @@ public class KeyUtils {
     }
 
     /**
+     * Rejects an ML-KEM algorithm URI used anywhere other than
+     * {@code ghc:GenericHybridCipherMethod/ghc:KeyEncapsulationMethod/@Algorithm}, such as the
+     * top-level {@code EncryptionMethod/@Algorithm} of an EncryptedKey. ML-KEM key transport is
+     * only defined in the Generic Hybrid Cipher structure, with a key derivation and AES-KeyWrap step.
+     *
+     * @param algorithmURI the algorithm URI to check
+     * @throws XMLEncryptionException if the URI is one of the supported ML-KEM algorithms
+     */
+    public static void validateNotKemAlgorithm(String algorithmURI) throws XMLEncryptionException {
+        if (SUPPORTED_KEM_ALGORITHMS.contains(algorithmURI)) {
+            throw new XMLEncryptionException("KeyEncapsulation.OnlyInGenericHybridCipher",
+                    new Object[] { algorithmURI });
+        }
+    }
+
+    /**
      * The {@code javax.crypto.KEM} methods used for key encapsulation, looked up once rather than on
      * every call. The lookup runs the first time a KEM operation is used; if the KEM API is not
      * available (before Java 21), the failure is kept and reported by every call to {@link #get()}.
