@@ -590,7 +590,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMTopLevelEncryptedKeyAlgorithmRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document encDoc = parse(encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
@@ -612,7 +612,7 @@ class XMLEncryptionMLKEMTest {
      */
     @Test
     void testMLKEMEncryptedKeyMartialledTwice() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();

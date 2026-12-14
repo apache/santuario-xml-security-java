@@ -450,7 +450,7 @@ class StaxMLKEMEncryptionTest {
      */
     @Test
     void testMLKEMStaxInboundTopLevelKemAlgorithmRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
@@ -471,7 +471,7 @@ class StaxMLKEMEncryptionTest {
      */
     @Test
     void testMLKEMStaxOutboundTopLevelKemAlgorithmRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         XMLSecurityProperties properties = new XMLSecurityProperties();
         List<XMLSecurityConstants.Action> actions = new ArrayList<>();
@@ -579,7 +579,7 @@ class StaxMLKEMEncryptionTest {
         EncryptionConstants.ALGO_ID_KEYWRAP_AES256
     })
     void testMLKEMStaxOutboundUsesConfiguredProvider(String algorithmURI) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         registerProvider(algorithmURI, MISSING_PROVIDER);
@@ -602,7 +602,7 @@ class StaxMLKEMEncryptionTest {
         EncryptionConstants.ALGO_ID_KEYWRAP_AES256
     })
     void testMLKEMStaxInboundUsesConfiguredProvider(String algorithmURI) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
