@@ -21,6 +21,7 @@ package org.apache.xml.security.test.dom.encryption;
 import java.security.Key;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.NoSuchProviderException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Security;
@@ -32,6 +33,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.xml.parsers.DocumentBuilderFactory;
 
+import org.apache.xml.security.algorithms.JCEMapper;
 import org.apache.xml.security.encryption.EncryptedData;
 import org.apache.xml.security.encryption.EncryptedKey;
 import org.apache.xml.security.encryption.XMLCipher;
@@ -59,6 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Tests for ML-KEM (FIPS 203) XML encryption via the DOM XMLCipher API, using the W3C
@@ -301,6 +304,85 @@ class XMLEncryptionMLKEMTest {
         // rather than reading past the end of the array.
         assertThrows(XMLEncryptionException.class,
                 () -> unwrapCipher.decryptKey(ek, encData.getEncryptionMethod().getAlgorithm()));
+    }
+
+    private static final String MISSING_PROVIDER = "NoSuchProviderForTest";
+
+    /**
+     * Registers ML-KEM-768 with the given JCE provider, as a JCEProvider attribute in the
+     * algorithm configuration would.
+     */
+    private static void registerKemProvider(String provider) {
+        JCEMapper.register(EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768, new JCEMapper.Algorithm(
+            "ML-KEM-768", "ML-KEM-768", "KeyTransport", 0, 0, provider));
+    }
+
+    private static void assertMissingProvider(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof NoSuchProviderException) {
+                assertTrue(t.getMessage().contains(MISSING_PROVIDER), t.getMessage());
+                return;
+            }
+        }
+        fail("Configured provider not used", ex);
+    }
+
+    /**
+     * As in the StAX stack, the DOM XMLCipher takes the KEM from the JCE provider configured for
+     * its algorithm URI, if any: encrypting fails if that provider is not installed.
+     */
+    @Test
+    void testMLKEMEncryptUsesConfiguredProvider() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
+
+        PublicKey pubKey = keyPairs.get("ML-KEM-768").getPublic();
+        registerKemProvider(MISSING_PROVIDER);
+        try {
+            Exception e = assertThrows(Exception.class,
+                () -> encryptToRecipient(pubKey, EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768));
+            assertMissingProvider(e);
+        } finally {
+            JCEMapper.registerDefaultAlgorithms();
+        }
+    }
+
+    /**
+     * The decrypting side uses the configured JCE provider too: decrypting fails if that provider
+     * is not installed, and works with an installed one.
+     */
+    @Test
+    void testMLKEMDecryptUsesConfiguredProvider() throws Exception {
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
+
+        KeyPair kp = keyPairs.get("ML-KEM-768");
+        byte[] encryptedXml = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
+
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        dbf.setNamespaceAware(true);
+        Document encDoc = dbf.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(encryptedXml));
+        Element encDataElem = (Element) encDoc.getElementsByTagNameNS(
+                EncryptionConstants.EncryptionSpecNS, "EncryptedData").item(0);
+        XMLCipher decryptCipher = XMLCipher.getInstance();
+        decryptCipher.init(XMLCipher.DECRYPT_MODE, null);
+        EncryptedData encData = decryptCipher.loadEncryptedData(encDoc, encDataElem);
+        EncryptedKey ek = encData.getKeyInfo().itemEncryptedKey(0);
+        String dataAlgorithm = encData.getEncryptionMethod().getAlgorithm();
+
+        XMLCipher unwrapCipher = XMLCipher.getInstance();
+        unwrapCipher.init(XMLCipher.UNWRAP_MODE, kp.getPrivate());
+        try {
+            registerKemProvider(MISSING_PROVIDER);
+            XMLEncryptionException e = assertThrows(XMLEncryptionException.class,
+                () -> unwrapCipher.decryptKey(ek, dataAlgorithm));
+            assertMissingProvider(e);
+
+            // the provider that supplies ML-KEM here: the JDK's own, or the auxiliary one
+            String installedProvider = KeyPairGenerator.getInstance("ML-KEM-768").getProvider().getName();
+            registerKemProvider(installedProvider);
+            assertNotNull(unwrapCipher.decryptKey(ek, dataAlgorithm));
+        } finally {
+            JCEMapper.registerDefaultAlgorithms();
+        }
     }
 
     /**
