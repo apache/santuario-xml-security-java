@@ -59,16 +59,15 @@ class StaxMLDSASignatureTest extends AbstractSignatureCreationTest {
 
     @BeforeEach
     void generateKeys() {
-        if (!isBcInstalled()) {
-            return;
-        }
+        // Use the JDK's ML-DSA (JEP 497) where available, otherwise BouncyCastle, which the
+        // superclass registers when it is on the classpath
         try {
             for (String alg : new String[]{"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"}) {
-                KeyPairGenerator kpg = KeyPairGenerator.getInstance(alg, "BC");
+                KeyPairGenerator kpg = KeyPairGenerator.getInstance(alg);
                 keyPairs.put(alg, kpg.generateKeyPair());
             }
         } catch (Exception e) {
-            // ML-DSA not available with this BC version
+            // ML-DSA not available from any registered provider
         }
     }
 
@@ -79,8 +78,8 @@ class StaxMLDSASignatureTest extends AbstractSignatureCreationTest {
         "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87,ML-DSA-87"
     })
     void testMLDSASign(String sigAlgorithm, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(isBcInstalled() && keyPairs.containsKey(jcaAlgorithm),
-            "ML-DSA requires BouncyCastle 1.81+");
+        Assumptions.assumeTrue(keyPairs.containsKey(jcaAlgorithm),
+            "ML-DSA requires JDK version supporting JEP 497 or BouncyCastle 1.81+");
 
         XMLSecurityProperties properties = new XMLSecurityProperties();
         List<XMLSecurityConstants.Action> actions = new ArrayList<>();
@@ -117,8 +116,8 @@ class StaxMLDSASignatureTest extends AbstractSignatureCreationTest {
         "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87,ML-DSA-87"
     })
     void testMLDSAStaxTamperedSignatureRejected(String sigAlgorithm, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(isBcInstalled() && keyPairs.containsKey(jcaAlgorithm),
-            "ML-DSA requires BouncyCastle 1.81+");
+        Assumptions.assumeTrue(keyPairs.containsKey(jcaAlgorithm),
+            "ML-DSA requires JDK version supporting JEP 497 or BouncyCastle 1.81+");
 
         Document document = signWith(sigAlgorithm, jcaAlgorithm);
         Element sigElement = tamperSignatureValue(document);
@@ -135,13 +134,13 @@ class StaxMLDSASignatureTest extends AbstractSignatureCreationTest {
         "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87,ML-DSA-87"
     })
     void testMLDSAStaxWrongPublicKeyRejected(String sigAlgorithm, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(isBcInstalled() && keyPairs.containsKey(jcaAlgorithm),
-            "ML-DSA requires BouncyCastle 1.81+");
+        Assumptions.assumeTrue(keyPairs.containsKey(jcaAlgorithm),
+            "ML-DSA requires JDK version supporting JEP 497 or BouncyCastle 1.81+");
 
         Document document = signWith(sigAlgorithm, jcaAlgorithm);
         Element sigElement = (Element) document.getElementsByTagNameNS(Constants.SignatureSpecNS, "Signature").item(0);
 
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm, "BC");
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm);
         PublicKey wrongPublicKey = kpg.generateKeyPair().getPublic();
 
         XMLSignature signature = new XMLSignature(sigElement, "");

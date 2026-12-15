@@ -90,14 +90,22 @@ public class JDKTestUtils {
         return auxiliaryProvider;
     }
 
-    public static void registerAuxiliaryProvider() {
+    /**
+     * Registers the auxiliary security provider, unless a provider with the same name is
+     * already registered.
+     *
+     * @return {@code true} if this call registered the provider, so the caller is the one to
+     *         unregister it again; {@code false} if the provider could not be initialized or a
+     *         provider with the same name was already registered
+     */
+    public static boolean registerAuxiliaryProvider() {
         // init provider if needed
         Provider provider = getAuxiliaryProvider();
         if (provider == null) {
            LOG.log(Level.WARNING, "Auxiliary security provider is not initialized. Cannot register it.");
-           return;
+           return false;
         }
-        Security.addProvider(provider);
+        return Security.addProvider(provider) != -1;
     }
 
     public static void unregisterAuxiliaryProvider() {

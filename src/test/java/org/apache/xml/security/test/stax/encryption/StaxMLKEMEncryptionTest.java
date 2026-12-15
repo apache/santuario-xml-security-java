@@ -107,8 +107,7 @@ class StaxMLKEMEncryptionTest {
 
             // register BC provider if ML-KEM (JEP 496) is not available
             if (Security.getProviders("KeyPairGenerator.ML-KEM") == null) {
-                JDKTestUtils.registerAuxiliaryProvider();
-                auxiliaryProviderRegistered = true;
+                auxiliaryProviderRegistered = JDKTestUtils.registerAuxiliaryProvider();
             }
 
             for (String alg : new String[]{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}) {
