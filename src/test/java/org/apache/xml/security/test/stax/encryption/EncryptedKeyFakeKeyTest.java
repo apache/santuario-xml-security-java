@@ -23,7 +23,6 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
-import java.security.Provider;
 import java.security.SecureRandom;
 import java.security.Security;
 import java.util.Base64;
@@ -50,6 +49,7 @@ import org.apache.xml.security.stax.impl.InputProcessorChainImpl;
 import org.apache.xml.security.stax.impl.processor.input.XMLEncryptedKeyInputHandler;
 import org.apache.xml.security.stax.securityToken.InboundSecurityToken;
 import org.apache.xml.security.test.XmlSecTestEnvironment;
+import org.apache.xml.security.testutils.JDKTestUtils;
 import org.apache.xml.security.utils.EncryptionConstants;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -115,24 +115,20 @@ class EncryptedKeyFakeKeyTest {
     @Test
     void testFakeKeyForHmacWithMLKEM() throws Exception {
         org.apache.xml.security.Init.init();
-        boolean bcAdded = false;
-        if (Security.getProvider("BC") == null) {
-            try {
-                Class<?> cls = Class.forName("org.bouncycastle.jce.provider.BouncyCastleProvider");
-                Security.insertProviderAt((Provider) cls.getConstructor().newInstance(), 2);
-                bcAdded = true;
-            } catch (ReflectiveOperationException e) {
-                Assumptions.abort("ML-KEM requires BouncyCastle");
-            }
-        }
+        boolean auxiliaryProviderRegistered = false;
         try {
             KeyPair keyPair;
             try {
-                keyPair = KeyPairGenerator.getInstance("ML-KEM-768", "BC").generateKeyPair();
                 // javax.crypto.KEM (JEP 452) is only available since Java SE 21 and in SE 17 MR 1
                 Class.forName("javax.crypto.KEM");
-            } catch (Exception e) {
-                Assumptions.abort("ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+
+                // register BC provider if ML-KEM (JEP 496) is not available
+                if (Security.getProviders("KeyPairGenerator.ML-KEM") == null) {
+                    auxiliaryProviderRegistered = JDKTestUtils.registerAuxiliaryProvider();
+                }
+                keyPair = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
+            } catch (Exception | LinkageError e) {
+                Assumptions.abort("ML-KEM requires Java version supporting JEP 496");
                 return;
             }
 
@@ -179,8 +175,8 @@ class EncryptedKeyFakeKeyTest {
             Key key = token.getSecretKey(HMAC_SHA256, XMLSecurityConstants.Sym_Sig, "EK-1");
             assertEquals(32, key.getEncoded().length);
         } finally {
-            if (bcAdded) {
-                Security.removeProvider("BC");
+            if (auxiliaryProviderRegistered) {
+                JDKTestUtils.unregisterAuxiliaryProvider();
             }
         }
     }
