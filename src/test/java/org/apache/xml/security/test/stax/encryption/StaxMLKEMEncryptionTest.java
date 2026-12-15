@@ -27,7 +27,6 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchProviderException;
 import java.security.PrivateKey;
-import java.security.Provider;
 import java.security.Security;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -62,6 +61,7 @@ import org.apache.xml.security.stax.securityEvent.SecurityEventListener;
 import org.apache.xml.security.test.stax.utils.StAX2DOM;
 import org.apache.xml.security.test.stax.utils.XMLSecEventAllocator;
 import org.apache.xml.security.test.stax.utils.XmlReaderToWriter;
+import org.apache.xml.security.testutils.JDKTestUtils;
 import org.apache.xml.security.utils.EncryptionConstants;
 import org.apache.xml.security.utils.XMLUtils;
 import org.junit.jupiter.api.AfterAll;
@@ -91,31 +91,31 @@ import static org.junit.jupiter.api.Assertions.fail;
 class StaxMLKEMEncryptionTest {
 
     private static boolean mlKemAvailable;
-    private static boolean bcAddedForTheTest;
+    private static boolean auxiliaryProviderRegistered;
     private static final Map<String, KeyPair> keyPairs = new HashMap<>();
     private final XMLInputFactory xmlInputFactory;
 
     @BeforeAll
     static void setUp() {
         org.apache.xml.security.Init.init();
-        if (Security.getProvider("BC") == null) {
-            try {
-                Class<?> cls = Class.forName("org.bouncycastle.jce.provider.BouncyCastleProvider");
-                Provider bc = (Provider) cls.getConstructor().newInstance();
-                Security.insertProviderAt(bc, 2);
-                bcAddedForTheTest = true;
-            } catch (ReflectiveOperationException e) {
-                mlKemAvailable = false;
-                return;
-            }
-        }
+
+        // probe ML-KEM here rather than failing deep inside encryptKey
         try {
+
+            // javax.crypto.KEM (JEP 452) is only available since Java SE 21 and in SE 17 MR 1
+            Class.forName("javax.crypto.KEM");
+
+            // register BC provider if ML-KEM (JEP 496) is not available
+            if (Security.getProviders("KeyPairGenerator.ML-KEM") == null) {
+                JDKTestUtils.registerAuxiliaryProvider();
+                auxiliaryProviderRegistered = true;
+            }
+
             for (String alg : new String[]{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}) {
-                KeyPairGenerator kpg = KeyPairGenerator.getInstance(alg, "BC");
+                KeyPairGenerator kpg = KeyPairGenerator.getInstance(alg);
                 keyPairs.put(alg, kpg.generateKeyPair());
             }
-            // javax.crypto.KEM (JEP 452) is only available since Java 21
-            Class.forName("javax.crypto.KEM");
+
             mlKemAvailable = true;
         } catch (Exception | LinkageError e) {
             mlKemAvailable = false;
@@ -124,8 +124,8 @@ class StaxMLKEMEncryptionTest {
 
     @AfterAll
     static void cleanup() {
-        if (bcAddedForTheTest) {
-            Security.removeProvider("BC");
+        if (auxiliaryProviderRegistered) {
+            JDKTestUtils.unregisterAuxiliaryProvider();
         }
     }
 
@@ -142,7 +142,7 @@ class StaxMLKEMEncryptionTest {
         EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024 + ",ML-KEM-1024"
     })
     void testMLKEMEncryptDecrypt(String keyEncapsulationUri, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         XMLSecurityProperties properties = new XMLSecurityProperties();
         List<XMLSecurityConstants.Action> actions = new ArrayList<>();
@@ -206,7 +206,7 @@ class StaxMLKEMEncryptionTest {
         EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_1024 + ",ML-KEM-1024"
     })
     void testMLKEMStaxEncryptStaxDecrypt(String keyEncapsulationUri, String jcaAlgorithm) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         XMLSecurityProperties encryptProperties = new XMLSecurityProperties();
         List<XMLSecurityConstants.Action> actions = new ArrayList<>();
@@ -295,13 +295,13 @@ class StaxMLKEMEncryptionTest {
     })
     void testMLKEMStaxWrongRecipientPrivateKeyFailsCleanly(String keyEncapsulationUri, String jcaAlgorithm)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get(jcaAlgorithm);
         Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
 
         // A second, independent recipient - not the one the message was encrypted to.
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm, "BC");
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm);
         PrivateKey wrongPrivateKey = kpg.generateKeyPair().getPrivate();
 
         // See the equivalent DOM-path test (XMLEncryptionMLKEMTest) for why this must throw
@@ -317,7 +317,7 @@ class StaxMLKEMEncryptionTest {
     })
     void testMLKEMStaxTruncatedEncapsulationRejected(String keyEncapsulationUri, String jcaAlgorithm)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get(jcaAlgorithm);
         Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
@@ -363,13 +363,13 @@ class StaxMLKEMEncryptionTest {
     })
     void testMLKEMStaxInboundWrongRecipientKeyRejected(String keyEncapsulationUri, String jcaAlgorithm)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get(jcaAlgorithm);
         Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
 
         // A second, independent recipient - not the one the message was encrypted to.
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm, "BC");
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance(jcaAlgorithm);
         PrivateKey wrongPrivateKey = kpg.generateKeyPair().getPrivate();
 
         assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, wrongPrivateKey));
@@ -390,7 +390,7 @@ class StaxMLKEMEncryptionTest {
     })
     void testMLKEMStaxInboundTruncatedEncapsulationRejected(String keyEncapsulationUri, String jcaAlgorithm)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get(jcaAlgorithm);
         Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
@@ -423,7 +423,7 @@ class StaxMLKEMEncryptionTest {
     })
     void testMLKEMStaxInboundUnsupportedKemRejected(String keyEncapsulationUri, String jcaAlgorithm)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get(jcaAlgorithm);
         Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
@@ -450,7 +450,7 @@ class StaxMLKEMEncryptionTest {
      */
     @Test
     void testMLKEMStaxInboundTopLevelKemAlgorithmRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
@@ -471,7 +471,7 @@ class StaxMLKEMEncryptionTest {
      */
     @Test
     void testMLKEMStaxOutboundTopLevelKemAlgorithmRejected() throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         XMLSecurityProperties properties = new XMLSecurityProperties();
         List<XMLSecurityConstants.Action> actions = new ArrayList<>();
@@ -503,7 +503,7 @@ class StaxMLKEMEncryptionTest {
     })
     void testMLKEMStaxInboundKeyLengthEvent(String keyEncapsulationUri, String jcaAlgorithm, int keyLength)
             throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get(jcaAlgorithm);
         Document document = encryptToRecipient(kp.getPublic(), keyEncapsulationUri);
@@ -528,7 +528,7 @@ class StaxMLKEMEncryptionTest {
     @ParameterizedTest
     @CsvSource({"16", "200000000", "-1", "abc"})
     void testMLKEMStaxInboundKeyLenMustMatchDataEncapsulation(String keyLen) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
@@ -579,7 +579,7 @@ class StaxMLKEMEncryptionTest {
         EncryptionConstants.ALGO_ID_KEYWRAP_AES256
     })
     void testMLKEMStaxOutboundUsesConfiguredProvider(String algorithmURI) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         registerProvider(algorithmURI, MISSING_PROVIDER);
@@ -602,7 +602,7 @@ class StaxMLKEMEncryptionTest {
         EncryptionConstants.ALGO_ID_KEYWRAP_AES256
     })
     void testMLKEMStaxInboundUsesConfiguredProvider(String algorithmURI) throws Exception {
-        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires BouncyCastle 1.84+ and Java 21+ (javax.crypto.KEM)");
+        Assumptions.assumeTrue(mlKemAvailable, "ML-KEM requires Java version supporting JEP 496");
 
         KeyPair kp = keyPairs.get("ML-KEM-768");
         Document document = encryptToRecipient(kp.getPublic(), EncryptionConstants.ALGO_ID_KEYTRANSPORT_MLKEM_768);
@@ -612,7 +612,9 @@ class StaxMLKEMEncryptionTest {
                 assertThrows(XMLStreamException.class, () -> decryptUsingStax(document, kp.getPrivate()));
             assertMissingProvider(e);
 
-            registerProvider(algorithmURI, "BC");
+            String installed = Security.getProviders(
+                    EncryptionConstants.ALGO_ID_KEYWRAP_AES256.equals(algorithmURI) ? "Cipher.AESWrap" : "KEM.ML-KEM")[0].getName();
+            registerProvider(algorithmURI, installed);
             Document decrypted = decryptUsingStax(document, kp.getPrivate());
             assertEquals(0, decrypted.getElementsByTagNameNS(
                 EncryptionConstants.EncryptionSpecNS, "EncryptedData").getLength());

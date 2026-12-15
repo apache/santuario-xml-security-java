@@ -331,7 +331,7 @@ public class KeyUtils {
 
     // Fully-qualified javax.crypto.KEM class names. This module targets Java 11
     // (see maven.compiler.release), but the KEM API (JEP 452) is only available since
-    // Java 21, so it is accessed via reflection rather than a compile-time import - the
+    // Java SE 21 and in SE 17 MR 1, so it is accessed via reflection rather than a compile-time import - the
     // same reason the ML-DSA/ML-KEM JCA algorithm names are looked up dynamically rather
     // than depending on BouncyCastle at compile time.
     private static final String KEM_CLASS = "javax.crypto.KEM";
@@ -396,7 +396,7 @@ public class KeyUtils {
      *                                from the KEM shared secret
      * @return the KEM encapsulation (C0) and the derived AES key-wrap key
      * @throws XMLEncryptionException if {@code kemAlgorithmURI} is not one of the registered ML-KEM
-     *          algorithms, the KEM API is unavailable (requires Java 21+), the KEM algorithm is not
+     *          algorithms, the KEM API is unavailable (requires Java SE 21+ or SE 17 MR 1), the KEM algorithm is not
      *          supported by the configured JCE provider, or key derivation fails
      */
     public static KemEncapsulation kemEncapsulate(PublicKey recipientPublicKey, String kemAlgorithmURI,
@@ -457,7 +457,7 @@ public class KeyUtils {
      * @throws XMLEncryptionException if {@code kemAlgorithmURI} is not one of the registered ML-KEM
      *          algorithms (this method is reachable with an algorithm URI parsed directly from
      *          untrusted input XML, so it is validated explicitly rather than delegating entirely to
-     *          the JCE provider), the KEM API is unavailable (requires Java 21+), the KEM algorithm is
+     *          the JCE provider), the KEM API is unavailable (requires Java SE 21+ or SE 17 MR 1), the KEM algorithm is
      *          not supported by the configured JCE provider, the ciphertext is shorter than the
      *          algorithm's expected encapsulation size, or key derivation fails
      */
@@ -546,7 +546,7 @@ public class KeyUtils {
     /**
      * The {@code javax.crypto.KEM} methods used for key encapsulation, looked up once rather than on
      * every call. The lookup runs the first time a KEM operation is used; if the KEM API is not
-     * available (before Java 21), the failure is kept and reported by every call to {@link #get()}.
+     * available (Java versions without JEP 452 support), the failure is kept and reported by every call to {@link #get()}.
      */
     private static final class KemApi {
 

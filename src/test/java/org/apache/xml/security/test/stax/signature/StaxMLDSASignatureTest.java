@@ -58,7 +58,7 @@ class StaxMLDSASignatureTest extends AbstractSignatureCreationTest {
     private final Map<String, KeyPair> keyPairs = new HashMap<>();
 
     @BeforeEach
-    void generateKeys() throws Exception {
+    void generateKeys() {
         if (!isBcInstalled()) {
             return;
         }
