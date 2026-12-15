@@ -1488,11 +1488,14 @@ public final class XMLCipher {
             KeyEncapsulationParameters keyEncapsulationParameter = (KeyEncapsulationParameters) params;
             validateAndUpdateKeyEncapsulationParameterKeys(keyEncapsulationParameter);
             validateKeyEncapsulationWrapKeyLength(keyEncapsulationParameter);
-            // Encapsulate a shared secret to the recipient's KEM public key and derive the wrap key from it
+            // Encapsulate a shared secret to the recipient's KEM public key and derive the wrap key from it,
+            // using the JCE provider configured for the KEM algorithm URI, if any (as the StAX path does)
+            String kemAlgorithm = keyEncapsulationParameter.getKeyEncapsulationAlgorithm();
             KeyUtils.KemEncapsulation kemResult = KeyUtils.kemEncapsulate(
                     keyEncapsulationParameter.getRecipientPublicKey(),
-                    keyEncapsulationParameter.getKeyEncapsulationAlgorithm(),
-                    keyEncapsulationParameter.getKeyDerivationParameter());
+                    kemAlgorithm,
+                    keyEncapsulationParameter.getKeyDerivationParameter(),
+                    JCEMapper.getJCEProviderFromURI(kemAlgorithm));
             wrapKey = kemResult.getWrapKey();
             kemEncapsulation = kemResult.getEncapsulation();
         } else if (params != null) {
@@ -1755,12 +1758,15 @@ public final class XMLCipher {
             } else if (params instanceof KeyEncapsulationParameters) {
                 // Split the leading KEM encapsulation (C0) off the combined ciphertext, decapsulate
                 // it to derive the wrap key, and continue unwrapping only the remaining AES-wrapped
-                // CEK bytes (C1)
+                // CEK bytes (C1). The KEM comes from the JCE provider configured for its algorithm
+                // URI, if any (as the StAX path does)
+                String kemAlgorithm = ((KeyEncapsulationParameters) params).getKeyEncapsulationAlgorithm();
                 KeyUtils.KemDecapsulation kemResult = KeyUtils.kemDecapsulate(
                         ((KeyEncapsulationParameters) params).getRecipientPrivateKey(),
-                        ((KeyEncapsulationParameters) params).getKeyEncapsulationAlgorithm(),
+                        kemAlgorithm,
                         encryptedBytes,
-                        ((KeyEncapsulationParameters) params).getKeyDerivationParameter());
+                        ((KeyEncapsulationParameters) params).getKeyDerivationParameter(),
+                        JCEMapper.getJCEProviderFromURI(kemAlgorithm));
                 c.init(Cipher.UNWRAP_MODE, kemResult.getWrapKey());
                 encryptedBytes = kemResult.getWrappedKey();
             }
