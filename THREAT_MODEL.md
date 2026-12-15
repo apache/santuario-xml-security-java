@@ -106,6 +106,15 @@ validation enabled** (§5a). A finding that requires secure validation to be
   controls (§5a). *(inferred — Q2.)*
 - **JCE provider:** primitive correctness (RSA/AES/SHA, GCM nonce handling) is
   the provider's; the library composes them. *(inferred — Q3.)*
+- **KEM runtime:** ML-KEM key transport (§8.6) needs the `javax.crypto.KEM`
+  API (Java SE 21+, or SE 17 MR 1), called reflectively because the library
+  targets Java 11, and a JCE provider that supplies ML-KEM (the JDK from 24 on,
+  or e.g. BouncyCastle). Both the DOM and the StAX stack take the KEM from the
+  provider configured for its algorithm URI in `JCEMapper`, if any, and from
+  default provider selection otherwise. The correctness of the ML-KEM primitive
+  (FIPS 203 encapsulation/decapsulation, implicit rejection, constant-time
+  decapsulation) is the provider's, as for every other primitive. *(documented
+  — `KeyUtils.kemEncapsulate`/`kemDecapsulate`.)*
 - **Concurrency:** `XMLSignature`/`XMLCipher` instances are not assumed
   thread-safe; per-operation instances are the expected usage. *(inferred —
   Q4.)*
@@ -182,6 +191,7 @@ Per-parameter trust for the security-critical entry points:
 | signature verify | `Reference` URI / `Transform` chain | **yes** | rely on secure validation to bound transforms/derefs |
 | decrypt | `EncryptedData` / `EncryptedKey` | **yes** | secure validation; treat decrypted bytes as untrusted |
 | decrypt | algorithm identifiers | **yes** | restrict the algorithms you accept; no allow-list is enforced (§9/§10) |
+| decrypt | Generic Hybrid Cipher parameters (`ghc:KeyEncapsulationMethod`, its `KeyDerivationMethod` and `ghc:KeyLen`, `ghc:DataEncapsulationMethod`, and the `C0 \|\| C1` `CipherValue`) | **yes** | nothing beyond your algorithm policy; the library constrains them (§8.6) |
 | sign / encrypt | content to protect, signing key | **no** — caller-supplied trusted | protect the private key (caller) |
 
 Plus: the parser-level inputs (DOCTYPE, entities, external refs) are
@@ -225,6 +235,35 @@ attacker-controlled and governed by §5a/§8.
    well-formed signature and a provided key — i.e. an invalid signature does
    not verify true. *Violation:* signature forgery / bypass. *Severity:*
    critical. *(documented — core function.)*
+6. **Generic Hybrid Cipher (ML-KEM) key transport is constrained to the
+   defined structure.** For an `EncryptedKey` whose `EncryptionMethod` is
+   `http://www.w3.org/2010/xmlsec-ghc#generic-hybrid`, both stacks:
+   - accept only the three ML-KEM URIs (`ml-kem-512`/`-768`/`-1024`) as
+     `ghc:KeyEncapsulationMethod/@Algorithm`, whatever else `JCEMapper` could
+     resolve (`KeyUtils.validateKemAlgorithm`);
+   - reject an ML-KEM URI used as the top-level `EncryptionMethod` algorithm
+     (`KeyUtils.validateNotKemAlgorithm`): ML-KEM is only defined inside the
+     Generic Hybrid Cipher, with its key derivation and key-wrap steps;
+   - accept only an AES key-wrap algorithm as `ghc:DataEncapsulationMethod`;
+   - take the derived key length from that key-wrap algorithm, never from the
+     message: a `ghc:KeyLen` that disagrees with it is rejected;
+   - decrypt only with a private key, never by unwrapping the combined
+     ciphertext directly with some other (e.g. symmetric) key;
+   - reject a `CipherValue` shorter than the KEM's encapsulation size instead
+     of reading past it;
+   - never return a key built from a wrong shared secret. Decapsulating ML-KEM
+     with the wrong key or a tampered `C0` does not fail (implicit rejection),
+     so the failure surfaces at the AES key-wrap integrity check: the DOM stack
+     throws, and the StAX stack substitutes a random key (its existing
+     timing-attack mitigation for key unwrapping).
+
+   These checks do not depend on secure validation. *Violation:* a non-ML-KEM
+   KEM, or a non-AES-KW data encapsulation, used on decrypt; a message-chosen
+   key length taking effect; an out-of-bounds read on the `CipherValue`; a
+   DOM `decryptKey` returning a key after a failed unwrap. *Severity:*
+   security. *(documented — `XMLCipher.decryptKey`,
+   `XMLEncryptedKeyInputHandler`, `XMLEncryptionMLKEMTest`,
+   `StaxMLKEMEncryptionTest`.)*
 
 ## §9 Security properties the project does *not* provide
 
@@ -245,6 +284,14 @@ attacker-controlled and governed by §5a/§8.
   and key-transport algorithm the document names (e.g. CBC as well as GCM,
   RSA v1.5 as well as OAEP). Deciding which keys and algorithms are acceptable
   is the caller's (§10).
+- **KEM key transport does not authenticate the sender.** As with RSA key
+  transport, anyone holding the recipient's ML-KEM public key can produce an
+  `EncryptedKey` the recipient decrypts successfully. Successful decryption
+  says nothing about who encrypted; origin authentication needs a signature
+  that the caller checks (§10). Nor is the Generic Hybrid Cipher a
+  post-quantum/traditional *hybrid*: "hybrid" means KEM plus key wrap, and the
+  library combines ML-KEM with no classical algorithm. *(documented — W3C
+  xmlsec-generic-hybrid; `KeyUtils`.)*
 - **No protection if secure validation is disabled.** With it off, XXE, XSLT
   transforms, weak algorithms, and unbounded expansion are all reachable — by
   design, for backward-compatible processing of *trusted* XML. *(documented —
@@ -274,6 +321,13 @@ attacker-controlled and governed by §5a/§8.
   accept: with DOM / JSR-105 by inspecting `SignedInfo` and `EncryptionMethod`;
   with StAX by rejecting unwanted algorithms and key lengths in a
   `SecurityEventListener` on `AlgorithmSuiteSecurityEvent`.
+- **Do not treat KEM decryption as sender authentication** (§9). If you
+  restrict KEM strength (e.g. no ML-KEM-512), check the KEM URI: with DOM via
+  `EncryptionMethod.getKeyEncapsulationAlgorithm()` /
+  `getDataEncapsulationAlgorithm()`; with StAX via the
+  `AlgorithmSuiteSecurityEvent` reported for the KEM algorithm. If you need a
+  specific provider for ML-KEM, register it for the KEM URI in `JCEMapper` /
+  the algorithm configuration (§5).
 - **Treat decrypted/verified bytes as untrusted** until your own validation
   passes; apply resource limits at the boundary.
 - Protect signing/decryption private keys (caller-side key management).
@@ -323,6 +377,22 @@ attacker-controlled and governed by §5a/§8.
   algorithm policy are the caller's (§9/§10). `BY-DESIGN: property-disclaimed`.
   Still in scope: MD5 or a truncated HMAC accepted with secure validation on
   (§8.3).
+- **"ML-KEM decapsulation succeeds with the wrong key / a tampered
+  encapsulation"** — non-finding: implicit rejection is FIPS 203 behaviour, and
+  the failure surfaces at the AES key-wrap check (§8.6). `BY-DESIGN`. Still in
+  scope: that wrong key leading to a key the DOM stack returns, or a
+  distinguishable StAX outcome that a §8.6 check was meant to hide.
+- **"The KDF parameters (HKDF PRF/salt/info, ConcatKDF digest/party info) of
+  a Generic Hybrid Cipher `EncryptedKey` are taken from the message"** —
+  non-finding on its own: the in-scope adversary is the sender, who can choose
+  the content-encryption key outright, so a weak KDF choice gives them nothing
+  on the decrypting side, and the derived length is fixed by the key-wrap
+  algorithm (§8.6). `BY-DESIGN: property-disclaimed` (algorithm policy, §9).
+  *(inferred — Q10.)*
+- **"Anyone with the recipient's public key can produce a decryptable
+  `EncryptedKey`" / "accepts ML-KEM-512"** — non-finding: KEM key transport
+  gives confidentiality, not origin authentication, and KEM strength is
+  algorithm policy (§9/§10). `BY-DESIGN: property-disclaimed`.
 - **"StAX has no `secureValidation` flag / ignores
   `org.apache.xml.security.secureValidation`"** — non-finding on its own: the
   StAX stack applies the equivalent checks by default via
@@ -337,6 +407,8 @@ attacker-controlled and governed by §5a/§8.
 - A new transform/canonicalization algorithm, or a new key-resolver that
   dereferences remote material.
 - The StAX stack diverging from the DOM stack on any §8 property.
+- A new key encapsulation algorithm (including a PQ/traditional hybrid KEM), or
+  a change to the ML-KEM allow-list or the Generic Hybrid Cipher checks (§8.6).
 - A report that cannot be routed to a §13 disposition → revise §8/§9.
 
 ## §13 Triage dispositions
@@ -386,6 +458,15 @@ attacker-controlled and governed by §5a/§8.
 - **Q8.** Do you make any protocol-level guarantee (decryption-oracle, replay,
   decrypt/verify ordering), or is that explicitly the WS-Security/SAML caller's
   layer? (§9.)
+
+- **Q10.** Generic Hybrid Cipher (ML-KEM) key transport (§8.6): (a) confirm
+  the §8.6 checks are intended to hold regardless of secure validation; (b)
+  confirm that message-chosen KDF parameters are acceptable (the §11a
+  reasoning), or say whether the HKDF PRF / ConcatKDF digest should be held to
+  the MD5 rejection of §8.3; (c) confirm the ML-KEM URIs
+  (`http://www.w3.org/2026/08/xmldsig-more#ml-kem-*`, from
+  draft-eastlake-rfc9231bis-xmlsec-uris) are final, as a URI change is a
+  compatibility break. (§5/§8/§11a.)
 
 **Wave 3 — surface & coexistence.**
 
