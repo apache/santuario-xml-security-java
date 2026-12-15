@@ -23,12 +23,14 @@ import org.apache.xml.security.testutils.JDKTestUtils;
 import org.apache.xml.security.testutils.KeyTestUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.security.KeyPair;
 import java.security.Provider;
 import java.security.PublicKey;
+import java.util.List;
 
 /**
  * Unit test for {@link KeyUtils}
@@ -83,5 +85,15 @@ class KeyUtilsTest {
         Assertions.assertNotEquals(keyPair.getPublic(), ephenmeralKeyPair.getPublic());
         Assertions.assertEquals(keyPair.getPublic().getAlgorithm(), ephenmeralKeyPair.getPublic().getAlgorithm());
         Assertions.assertEquals(keyType.getOid(), ephemeralKeyOId);
+    }
+
+    @Test
+    void testGetKeyTypeNamesByOid() {
+        Assertions.assertEquals(List.of("ML-DSA-65", "ML-DSA"), KeyUtils.getKeyTypeNamesByOid("2.16.840.1.101.3.4.3.18"));
+        Assertions.assertEquals(List.of("ML-KEM-768", "ML-KEM"), KeyUtils.getKeyTypeNamesByOid("2.16.840.1.101.3.4.4.2"));
+        Assertions.assertEquals(List.of("Ed25519", "EdDSA"), KeyUtils.getKeyTypeNamesByOid("1.3.101.112"));
+        Assertions.assertEquals(List.of("RSA"), KeyUtils.getKeyTypeNamesByOid("1.2.840.113549.1.1.1"));
+        Assertions.assertEquals(List.of(), KeyUtils.getKeyTypeNamesByOid("1.2.3.4"));
+        Assertions.assertEquals(List.of(), KeyUtils.getKeyTypeNamesByOid(null));
     }
 }

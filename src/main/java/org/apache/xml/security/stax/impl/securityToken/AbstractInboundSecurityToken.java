@@ -32,7 +32,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 import javax.crypto.SecretKey;
 import javax.xml.namespace.QName;
@@ -46,6 +45,7 @@ import org.apache.xml.security.stax.securityEvent.AlgorithmSuiteSecurityEvent;
 import org.apache.xml.security.stax.securityToken.InboundSecurityToken;
 import org.apache.xml.security.stax.securityToken.SecurityTokenConstants;
 import org.apache.xml.security.utils.DERDecoderUtils;
+import org.apache.xml.security.utils.KeyUtils;
 
 /**
  */
@@ -140,20 +140,6 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
     }
 
     /**
-     * The parameter set names of the algorithm OIDs of the keys that the AlgorithmSuiteSecurityEvent
-     * reports by parameter set, for keys whose algorithm name is just the family.
-     */
-    private static final Map<String, String> PARAMETER_SETS_BY_OID = Map.of(
-            "2.16.840.1.101.3.4.4.1", "ML-KEM-512",
-            "2.16.840.1.101.3.4.4.2", "ML-KEM-768",
-            "2.16.840.1.101.3.4.4.3", "ML-KEM-1024",
-            "2.16.840.1.101.3.4.3.17", "ML-DSA-44",
-            "2.16.840.1.101.3.4.3.18", "ML-DSA-65",
-            "2.16.840.1.101.3.4.3.19", "ML-DSA-87",
-            "1.3.101.112", "Ed25519",
-            "1.3.101.113", "Ed448");
-
-    /**
      * The key length of an ML-KEM (FIPS 203) key, as the number of its parameter set: 512, 768 or 1024
      * for ML-KEM-512, ML-KEM-768 and ML-KEM-1024. The parameter set is the key's algorithm name
      * (e.g. BouncyCastle) or, when the algorithm is just "ML-KEM" (the JDK), its NamedParameterSpec.
@@ -246,7 +232,9 @@ public abstract class AbstractInboundSecurityToken extends AbstractSecurityToken
                 // No getParams(): use the encoding below
             }
             if (name == null) {
-                name = PARAMETER_SETS_BY_OID.get(algorithmOID(key));
+                // The first key type name of the OID is its parameter set, e.g. ML-DSA-65
+                List<String> keyTypeNames = KeyUtils.getKeyTypeNamesByOid(algorithmOID(key));
+                name = keyTypeNames.isEmpty() ? null : keyTypeNames.get(0);
             }
         }
         return name == null ? null : name.toUpperCase(Locale.ROOT);
