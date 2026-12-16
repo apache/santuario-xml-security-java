@@ -39,12 +39,50 @@ import java.security.*;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.ECGenParameterSpec;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
  * A set of utility methods to handle keys.
  */
 public class KeyUtils {
+
+    /**
+     * The JCA key type names of a key by the algorithm OID of its X.509 (SubjectPublicKeyInfo) or
+     * PKCS#8 (PrivateKeyInfo) encoding, the most specific first: for example "ML-DSA-65" before
+     * "ML-DSA", or "Ed25519" before "EdDSA".
+     */
+    private static final Map<String, List<String>> KEY_TYPE_NAMES_BY_OID = Map.ofEntries(
+            Map.entry("1.2.840.113549.1.1.1", List.of("RSA")),
+            Map.entry("1.2.840.113549.1.1.10", List.of("RSASSA-PSS")),
+            Map.entry("1.2.840.10040.4.1", List.of("DSA")),
+            Map.entry("1.2.840.10045.2.1", List.of("EC")),
+            Map.entry("1.2.840.113549.1.3.1", List.of("DiffieHellman", "DH")),
+            Map.entry("1.2.840.10046.2.1", List.of("DiffieHellman", "DH")),
+            Map.entry("1.3.101.110", List.of("X25519", "XDH")),
+            Map.entry("1.3.101.111", List.of("X448", "XDH")),
+            Map.entry("1.3.101.112", List.of("Ed25519", "EdDSA")),
+            Map.entry("1.3.101.113", List.of("Ed448", "EdDSA")),
+            Map.entry("2.16.840.1.101.3.4.3.17", List.of("ML-DSA-44", "ML-DSA")),
+            Map.entry("2.16.840.1.101.3.4.3.18", List.of("ML-DSA-65", "ML-DSA")),
+            Map.entry("2.16.840.1.101.3.4.3.19", List.of("ML-DSA-87", "ML-DSA")),
+            Map.entry("2.16.840.1.101.3.4.4.1", List.of("ML-KEM-512", "ML-KEM")),
+            Map.entry("2.16.840.1.101.3.4.4.2", List.of("ML-KEM-768", "ML-KEM")),
+            Map.entry("2.16.840.1.101.3.4.4.3", List.of("ML-KEM-1024", "ML-KEM")));
+
+    /**
+     * Returns the JCA key type names of a key with the given algorithm OID in its X.509
+     * (SubjectPublicKeyInfo) or PKCS#8 (PrivateKeyInfo) encoding, the most specific first: for
+     * example "ML-DSA-65" then "ML-DSA" for 2.16.840.1.101.3.4.3.18. The first name is the key's
+     * parameter set, where the algorithm has more than one.
+     *
+     * @param algorithmOID the algorithm OID, in dotted form
+     * @return the key type names, or an empty list if the OID is null or not known
+     */
+    public static List<String> getKeyTypeNamesByOid(String algorithmOID) {
+        return algorithmOID == null ? List.of() : KEY_TYPE_NAMES_BY_OID.getOrDefault(algorithmOID, List.of());
+    }
 
     /**
      * Enumeration of Supported key algorithm types.
