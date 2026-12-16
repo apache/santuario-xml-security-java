@@ -24,8 +24,10 @@ import java.security.PrivilegedAction;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.apache.xml.security.c14n.CanonicalizationException;
@@ -314,10 +316,17 @@ public class Manifest extends SignatureElementProxy {
      */
     public boolean verifyReferences(boolean followManifests)
         throws MissingResourceFailureException, XMLSecurityException {
-        return verifyReferences(followManifests, 0);
+        return verifyReferences(followManifests, 0, new IdentityHashMap<>());
     }
 
-    private boolean verifyReferences(boolean followManifests, int depth)
+    /**
+     * @param verifiedManifests the nested Manifests already verified during this verification,
+     * so that a Manifest referenced by several References is verified only once. Otherwise
+     * References that each point at the same nested Manifest, at every level of the chain, make
+     * the work grow exponentially with the depth.
+     */
+    private boolean verifyReferences(boolean followManifests, int depth,
+                                     Map<Node, VerifiedManifest> verifiedManifests)
         throws MissingResourceFailureException, XMLSecurityException {
         // Bound the depth of the nested-Manifest chain under secure validation:
         // following References is attacker-reachable (the chain and its digests
@@ -377,7 +386,9 @@ public class Manifest extends SignatureElementProxy {
                         // node filters, so restrict candidates to the digest-covered
                         // nodes to avoid following an uncovered ds:Manifest.
                         List<NodeFilter> nodeFilters = signedManifestNodes.getNodeFilters();
+                        String sourceURI = signedManifestNodes.getSourceURI();
                         Manifest referencedManifest = null;
+                        VerifiedManifest verifiedManifest = null;
 
                         for (Node n : nl) {
                             if (n.getNodeType() == Node.ELEMENT_NODE
@@ -385,6 +396,13 @@ public class Manifest extends SignatureElementProxy {
                                 && Constants._TAG_MANIFEST.equals(((Element) n).getLocalName())
                                 && isCoveredByFilters(n, nodeFilters)
                             ) {
+                                verifiedManifest = verifiedManifests.get(n);
+                                if (verifiedManifest != null
+                                    && Objects.equals(sourceURI, verifiedManifest.sourceURI)) {
+                                    referencedManifest = verifiedManifest.manifest;
+                                    break;
+                                }
+                                verifiedManifest = null;
                                 try {
                                     referencedManifest =
                                         new Manifest(
@@ -405,11 +423,19 @@ public class Manifest extends SignatureElementProxy {
                                                                       new Object[]{"No Manifest found"});
                         }
 
-                        referencedManifest.perManifestResolvers = this.perManifestResolvers;
-                        referencedManifest.resolverProperties = this.resolverProperties;
+                        boolean referencedManifestValid;
+                        if (verifiedManifest != null) {
+                            // Already verified during this verification: the result is the same
+                            referencedManifestValid = verifiedManifest.valid;
+                        } else {
+                            referencedManifest.perManifestResolvers = this.perManifestResolvers;
+                            referencedManifest.resolverProperties = this.resolverProperties;
 
-                        boolean referencedManifestValid =
-                            referencedManifest.verifyReferences(followManifests, depth + 1);
+                            referencedManifestValid =
+                                referencedManifest.verifyReferences(followManifests, depth + 1, verifiedManifests);
+                            verifiedManifests.put(referencedManifest.getElement(),
+                                new VerifiedManifest(referencedManifest, sourceURI, referencedManifestValid));
+                        }
 
                         if (!referencedManifestValid) {
                             verify = false;
@@ -630,5 +656,21 @@ public class Manifest extends SignatureElementProxy {
 
     public boolean isSecureValidation() {
         return secureValidation;
+    }
+
+    /**
+     * A nested Manifest verified during a verification, with the URI it was dereferenced from and
+     * the result.
+     */
+    private static final class VerifiedManifest {
+        private final Manifest manifest;
+        private final String sourceURI;
+        private final boolean valid;
+
+        VerifiedManifest(Manifest manifest, String sourceURI, boolean valid) {
+            this.manifest = manifest;
+            this.sourceURI = sourceURI;
+            this.valid = valid;
+        }
     }
 }
