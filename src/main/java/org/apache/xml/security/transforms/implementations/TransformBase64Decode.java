@@ -79,7 +79,7 @@ public class TransformBase64Decode extends TransformSpi {
     ) throws IOException, CanonicalizationException, TransformationException {
         if (input.isElement()) {
             Node el = input.getSubNode();
-            if (input.getSubNode().getNodeType() == Node.TEXT_NODE) {
+            if (isText(el)) {
                 el = el.getParentNode();
             }
             StringBuilder sb = new StringBuilder();
@@ -142,10 +142,16 @@ public class TransformBase64Decode extends TransformSpi {
             Node n = stack.pop();
             if (Node.ELEMENT_NODE == n.getNodeType()) {
                 pushChildrenReversed(n, stack);
-            } else if (Node.TEXT_NODE == n.getNodeType()) {
+            } else if (isText(n)) {
+                // A CDATA section is text too (XPath text() selects it)
                 sb.append(((Text)n).getData());
             }
         }
+    }
+
+    private static boolean isText(Node node) {
+        short type = node.getNodeType();
+        return type == Node.TEXT_NODE || type == Node.CDATA_SECTION_NODE;
     }
 
     private static void pushChildrenReversed(Node parent, Deque<Node> stack) {

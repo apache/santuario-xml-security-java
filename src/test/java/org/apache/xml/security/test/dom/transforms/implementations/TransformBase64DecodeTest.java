@@ -136,6 +136,47 @@ class TransformBase64DecodeTest {
         );
     }
 
+    /**
+     * Base64 text in CDATA sections is decoded along with the plain text around it.
+     */
+    @Test
+    void testCDATA() throws Exception {
+        String input = ""
+            + "<Object xmlns:signature='http://www.w3.org/2000/09/xmldsig#'>\n"
+            + "<signature:Base64>\n"
+            + "VGhlIFVSSSBvZiB0aGU gdHJhbn<![CDATA[Nmb  3JtIGlzIG]]><test/>h0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1s\n"
+            + "<![CDATA[ZHNpZyNiYXNlNjQ=]]>\n"
+            + "</signature:Base64>\n"
+            + "</Object>\n";
+        Node base64Node = parseBase64Element(input);
+        assertEquals(Node.CDATA_SECTION_NODE, base64Node.getLastChild().getPreviousSibling().getNodeType());
+
+        // The element itself
+        assertEquals("The URI of the transform is http://www.w3.org/2000/09/xmldsig#base64",
+            decode(new XMLSignatureNodeInput(base64Node)));
+        // A CDATA section on its own selects its parent element, as a text node does
+        assertEquals("The URI of the transform is http://www.w3.org/2000/09/xmldsig#base64",
+            decode(new XMLSignatureNodeInput(base64Node.getLastChild().getPreviousSibling())));
+    }
+
+    private static Node parseBase64Element(String input) throws Exception {
+        Document doc;
+        try (InputStream is = new ByteArrayInputStream(input.getBytes(UTF_8))) {
+            doc = XMLUtils.read(is, false);
+        }
+        XPath xpath = XPathFactory.newInstance().newXPath();
+        xpath.setNamespaceContext(new DSNamespaceContext());
+        return (Node) xpath.evaluate("//ds:Base64", doc, XPathConstants.NODE);
+    }
+
+    private static String decode(XMLSignatureInput input) throws Exception {
+        Document doc = TransformBase64DecodeTest.createDocument();
+        Transforms t = new Transforms(doc);
+        doc.appendChild(t.getElement());
+        t.addTransform(Transforms.TRANSFORM_BASE64_DECODE);
+        return new String(t.performTransforms(input).getBytes(), UTF_8);
+    }
+
     private static Document createDocument() throws ParserConfigurationException {
         Document doc = TestUtils.newDocument();
 
