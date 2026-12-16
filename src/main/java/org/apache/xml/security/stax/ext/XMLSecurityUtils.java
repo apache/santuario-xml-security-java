@@ -195,6 +195,15 @@ public class XMLSecurityUtils {
 
         String algorithm = publicKey.getAlgorithm();
 
+        if (!("RSA".equals(algorithm) || "DSA".equals(algorithm) || "EC".equals(algorithm))) {
+            // Key types without a structured KeyValue form (e.g. ML-DSA, EdDSA) are carried as a
+            // dsig11:DEREncodedKeyValue holding the DER SubjectPublicKeyInfo. XML Signature 1.1
+            // places it directly under dsig:KeyInfo, not inside dsig:KeyValue, which is where the
+            // DOM and JSR-105 key resolvers look for it.
+            createDEREncodedKeyValueStructure(abstractOutputProcessor, outputProcessorChain, publicKey);
+            return;
+        }
+
         abstractOutputProcessor.createStartElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig_KeyValue, true, null);
 
         if ("RSA".equals(algorithm)) {
@@ -239,21 +248,22 @@ public class XMLSecurityUtils {
             abstractOutputProcessor.createCharactersAndOutputAsEvent(outputProcessorChain, XMLUtils.encodeToString(ECDSAUtils.encodePoint(ecPublicKey.getW(), ecPublicKey.getParams().getCurve())));
             abstractOutputProcessor.createEndElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig11_PublicKey);
             abstractOutputProcessor.createEndElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig11_ECKeyValue);
-        } else {
-            // Key types without a structured KeyValue form (e.g. ML-DSA, EdDSA) are carried as a
-            // dsig11:DEREncodedKeyValue holding the DER SubjectPublicKeyInfo, which is schema-valid
-            // inside dsig:KeyValue via its ##other wildcard. Without this, such a key produced an
-            // empty <dsig:KeyValue/> that the inbound processor rejects at schema validation.
-            byte[] encoded = publicKey.getEncoded();
-            if (encoded == null) {
-                throw new XMLSecurityException("stax.unsupportedKeyValue");
-            }
-            abstractOutputProcessor.createStartElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig11_DEREncodedKeyValue, false, null);
-            abstractOutputProcessor.createCharactersAndOutputAsEvent(outputProcessorChain, XMLUtils.encodeToString(encoded));
-            abstractOutputProcessor.createEndElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig11_DEREncodedKeyValue);
         }
 
         abstractOutputProcessor.createEndElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig_KeyValue);
+    }
+
+    private static void createDEREncodedKeyValueStructure(AbstractOutputProcessor abstractOutputProcessor,
+                                                          OutputProcessorChain outputProcessorChain,
+                                                          PublicKey publicKey)
+            throws XMLStreamException, XMLSecurityException {
+        byte[] encoded = publicKey.getEncoded();
+        if (encoded == null) {
+            throw new XMLSecurityException("stax.unsupportedKeyValue");
+        }
+        abstractOutputProcessor.createStartElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig11_DEREncodedKeyValue, true, null);
+        abstractOutputProcessor.createCharactersAndOutputAsEvent(outputProcessorChain, XMLUtils.encodeToString(encoded));
+        abstractOutputProcessor.createEndElementAndOutputAsEvent(outputProcessorChain, XMLSecurityConstants.TAG_dsig11_DEREncodedKeyValue);
     }
 
     public static void createX509SubjectKeyIdentifierStructure(AbstractOutputProcessor abstractOutputProcessor,

@@ -31,6 +31,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.xml.crypto.dom.DOMStructure;
+import javax.xml.crypto.dsig.XMLSignatureFactory;
 import javax.xml.namespace.QName;
 
 import org.apache.xml.security.signature.XMLSignature;
@@ -51,10 +53,10 @@ import org.w3c.dom.NodeList;
 
 /**
  * Tests that ML-DSA StAX signing with the {@code KeyValue} key identifier emits a
- * schema-valid {@code dsig11:DEREncodedKeyValue} carrying the DER SubjectPublicKeyInfo,
- * rather than an empty {@code <dsig:KeyValue/>}. ML-DSA (and other key types without a
- * structured KeyValue form) have no RSA/DSA/EC-style KeyValue child, so the DER encoding
- * is the schema-valid way to carry the key inline.
+ * {@code dsig11:DEREncodedKeyValue} carrying the DER SubjectPublicKeyInfo. ML-DSA (and other
+ * key types without a structured KeyValue form) have no RSA/DSA/EC-style KeyValue child, so the
+ * DER encoding is the way to carry the key inline. XML Signature 1.1 places it directly under
+ * {@code dsig:KeyInfo}; the tests check that the DOM and JSR-105 APIs both resolve it there.
  */
 class StaxMLDSAKeyValueTest extends AbstractSignatureCreationTest {
 
@@ -89,23 +91,23 @@ class StaxMLDSAKeyValueTest extends AbstractSignatureCreationTest {
         KeyPair kp = keyPairs.get(jcaAlgorithm);
         Document document = signWithKeyValue(sigAlgorithm, kp);
 
-        // The KeyValue must not be empty (the pre-fix behavior) and must contain a DEREncodedKeyValue.
-        NodeList keyValues = document.getElementsByTagNameNS(Constants.SignatureSpecNS, "KeyValue");
-        Assertions.assertEquals(1, keyValues.getLength(), "Expected exactly one KeyValue");
-        Element keyValue = (Element) keyValues.item(0);
-
-        NodeList der = keyValue.getElementsByTagNameNS(NS_DSIG11, "DEREncodedKeyValue");
-        Assertions.assertEquals(1, der.getLength(),
-            "KeyValue must carry a dsig11:DEREncodedKeyValue for ML-DSA, not be empty");
+        // The key must be a DEREncodedKeyValue directly under KeyInfo, with no KeyValue wrapper.
+        Assertions.assertEquals(0,
+            document.getElementsByTagNameNS(Constants.SignatureSpecNS, "KeyValue").getLength(),
+            "ML-DSA keys must not be wrapped in a dsig:KeyValue");
+        NodeList der = document.getElementsByTagNameNS(NS_DSIG11, "DEREncodedKeyValue");
+        Assertions.assertEquals(1, der.getLength(), "Expected exactly one DEREncodedKeyValue");
+        Element derElement = (Element) der.item(0);
+        Assertions.assertEquals(Constants.SignatureSpecNS, derElement.getParentNode().getNamespaceURI());
+        Assertions.assertEquals("KeyInfo", derElement.getParentNode().getLocalName());
 
         // The DER content must decode back to the signer's public key.
-        byte[] encoded = Base64.getMimeDecoder().decode(der.item(0).getTextContent());
+        byte[] encoded = Base64.getMimeDecoder().decode(derElement.getTextContent());
         KeyFactory kf = KeyFactory.getInstance(jcaAlgorithm, "BC");
         PublicKey recovered = kf.generatePublic(new X509EncodedKeySpec(encoded));
         Assertions.assertArrayEquals(kp.getPublic().getEncoded(), recovered.getEncoded(),
             "DEREncodedKeyValue must round-trip to the signer's public key");
 
-        // The recovered key must verify the signature, proving the embedded key is usable.
         // Register the signed element's Id so the same-document Reference resolves on the re-parsed DOM.
         NodeList signed = document.getElementsByTagNameNS("urn:example:po", "PaymentInfo");
         for (int i = 0; i < signed.getLength(); i++) {
@@ -116,9 +118,24 @@ class StaxMLDSAKeyValueTest extends AbstractSignatureCreationTest {
         }
         Element sigElement = (Element) document.getElementsByTagNameNS(
             Constants.SignatureSpecNS, "Signature").item(0);
+
+        // The native DOM API must resolve the key from KeyInfo and verify with it.
         XMLSignature signature = new XMLSignature(sigElement, "");
-        Assertions.assertTrue(signature.checkSignatureValue(recovered),
-            "Signature must verify under the key recovered from DEREncodedKeyValue");
+        PublicKey resolved = signature.getKeyInfo().getPublicKey();
+        Assertions.assertNotNull(resolved, "KeyInfo.getPublicKey() must resolve the DEREncodedKeyValue");
+        Assertions.assertArrayEquals(kp.getPublic().getEncoded(), resolved.getEncoded());
+        Assertions.assertTrue(signature.checkSignatureValue(resolved),
+            "Signature must verify under the key resolved from KeyInfo");
+
+        // JSR-105 has no DEREncodedKeyValue type: it must expose the element to the caller's
+        // KeySelector as a generic DOMStructure (rather than as an undecodable KeyValue).
+        javax.xml.crypto.dsig.keyinfo.KeyInfo jsrKeyInfo =
+            XMLSignatureFactory.getInstance("DOM").getKeyInfoFactory()
+                .unmarshalKeyInfo(new DOMStructure(derElement.getParentNode()));
+        List<?> content = jsrKeyInfo.getContent();
+        Assertions.assertEquals(1, content.size());
+        Assertions.assertInstanceOf(DOMStructure.class, content.get(0));
+        Assertions.assertSame(derElement, ((DOMStructure) content.get(0)).getNode());
     }
 
     private Document signWithKeyValue(String sigAlgorithm, KeyPair kp) throws Exception {
