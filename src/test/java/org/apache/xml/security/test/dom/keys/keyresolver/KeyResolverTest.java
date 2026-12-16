@@ -185,6 +185,50 @@ public class KeyResolverTest {
     }
 
     /**
+     * The X509IssuerSerial resolver finds the storage certificate whatever the position of the
+     * matching X509IssuerSerial among non-matching ones.
+     */
+    @Test
+    void testIssuerSerialAmongNonMatchingEntries() throws Exception {
+        if ("IBM Corporation".equals(System.getProperty("java.vendor"))) {
+            return;
+        }
+
+        char[] pwd = "secret".toCharArray();
+        KeyStore ks = KeyStore.getInstance("JCEKS");
+        try (FileInputStream fis = new FileInputStream(resolveFile("src/test/resources/test.jceks"))) {
+            ks.load(fis, pwd);
+        }
+        X509Certificate cert = (X509Certificate) ks.getCertificate("rsakey");
+        String issuer = cert.getIssuerX500Principal().getName();
+        StorageResolver storage = new StorageResolver(new KeyStoreResolver(ks));
+        Document doc = TestUtils.newDocument();
+
+        for (int position = 0; position < 3; position++) {
+            KeyInfo ki = new KeyInfo(doc);
+            ki.addStorageResolver(storage);
+            X509Data x509data = new X509Data(doc);
+            for (int i = 0; i < 3; i++) {
+                if (i == position) {
+                    x509data.add(new XMLX509IssuerSerial(doc, issuer, cert.getSerialNumber()));
+                } else {
+                    x509data.add(new XMLX509IssuerSerial(doc, "CN=Other " + i, BigInteger.valueOf(i + 1L)));
+                }
+            }
+            ki.add(x509data);
+            assertEquals(cert, ki.getX509Certificate());
+        }
+
+        KeyInfo ki = new KeyInfo(doc);
+        ki.addStorageResolver(storage);
+        X509Data x509data = new X509Data(doc);
+        x509data.add(new XMLX509IssuerSerial(doc, issuer, cert.getSerialNumber().add(BigInteger.ONE)));
+        x509data.add(new XMLX509IssuerSerial(doc, "CN=Other", cert.getSerialNumber()));
+        ki.add(x509data);
+        assertNull(ki.getX509Certificate());
+    }
+
+    /**
      * An empty KeyName is skipped by the KeyName resolvers, so a later KeyName can still be resolved.
      */
     @Test

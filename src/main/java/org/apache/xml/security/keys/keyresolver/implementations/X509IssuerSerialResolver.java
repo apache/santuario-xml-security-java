@@ -18,6 +18,7 @@
  */
 package org.apache.xml.security.keys.keyresolver.implementations;
 
+import java.math.BigInteger;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.cert.Certificate;
@@ -96,28 +97,39 @@ public class X509IssuerSerialResolver extends KeyResolverSpi {
                 throw ex;
             }
 
-            int noOfISS = x509data.lengthIssuerSerial();
+            // Read the X509IssuerSerial elements, and parse each of them, once rather than once per
+            // storage certificate
+            Element[] issuerSerialElements =
+                XMLUtils.selectDsNodes(element.getFirstChild(), Constants._TAG_X509ISSUERSERIAL);
+            int noOfISS = issuerSerialElements.length;
+            BigInteger[] serialNumbers = new BigInteger[noOfISS];
+            String[] issuerNames = new String[noOfISS];
+            for (int i = 0; i < noOfISS; i++) {
+                XMLX509IssuerSerial xmliss = new XMLX509IssuerSerial(issuerSerialElements[i], baseURI);
+                serialNumbers[i] = xmliss.getSerialNumber();
+                issuerNames[i] = xmliss.getIssuerName();
+
+                LOG.log(Level.DEBUG, "Found Element Issuer:     {0}", issuerNames[i]);
+                LOG.log(Level.DEBUG, "Found Element Serial:     {0}", serialNumbers[i]);
+            }
 
             Iterator<Certificate> storageIterator = storage.getIterator();
             while (storageIterator.hasNext()) {
                 X509Certificate cert = (X509Certificate)storageIterator.next();
                 XMLX509IssuerSerial certSerial = new XMLX509IssuerSerial(element.getOwnerDocument(), cert);
+                BigInteger certSerialNumber = certSerial.getSerialNumber();
+                String certIssuerName = certSerial.getIssuerName();
 
-                LOG.debug("Found Certificate Issuer: {}", certSerial.getIssuerName());
-                LOG.debug("Found Certificate Serial: {}", certSerial.getSerialNumber().toString());
+                LOG.debug("Found Certificate Issuer: {0}", certIssuerName);
+                LOG.debug("Found Certificate Serial: {0}", certSerialNumber);
 
                 for (int i = 0; i < noOfISS; i++) {
-                    XMLX509IssuerSerial xmliss = x509data.itemIssuerSerial(i);
-
-                    LOG.debug("Found Element Issuer:     {}", xmliss.getIssuerName());
-                    LOG.debug("Found Element Serial:     {}", xmliss.getSerialNumber().toString());
-
-                    if (certSerial.equals(xmliss)) {
-                        LOG.debug("match !!! ");
+                    if (certSerialNumber.equals(serialNumbers[i]) && certIssuerName.equals(issuerNames[i])) {
+                        LOG.log(Level.DEBUG, "match !!! ");
                         return cert;
                     }
-                    LOG.debug("no match...");
                 }
+                LOG.log(Level.DEBUG, "no match...");
             }
 
             return null;
