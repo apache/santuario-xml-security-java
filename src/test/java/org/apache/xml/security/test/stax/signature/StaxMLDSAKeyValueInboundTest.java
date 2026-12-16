@@ -61,8 +61,8 @@ import org.w3c.dom.Text;
 
 /**
  * StAX inbound verification of ML-DSA signatures whose KeyInfo carries the public key as a
- * {@code dsig11:DEREncodedKeyValue} (the KeyValue form emitted for key types without a
- * structured KeyValue element). No verification key is supplied out of band: the inbound
+ * {@code dsig11:DEREncodedKeyValue} (the form emitted for key types without a structured
+ * KeyValue element). No verification key is supplied out of band: the inbound
  * processor must resolve the key from the document itself, then verify with it.
  */
 class StaxMLDSAKeyValueInboundTest extends AbstractSignatureCreationTest {
@@ -160,9 +160,8 @@ class StaxMLDSAKeyValueInboundTest extends AbstractSignatureCreationTest {
 
     /**
      * XML Signature 1.1 defines {@code dsig11:DEREncodedKeyValue} as a direct child of
-     * {@code ds:KeyInfo}; the nested-in-KeyValue placement is what this library emits. A document
-     * from another implementation may use the canonical placement, so the inbound side must
-     * resolve the key from there as well.
+     * {@code ds:KeyInfo}, which is what this library now emits. Earlier releases nested it inside
+     * {@code ds:KeyValue}, so the inbound side must still resolve the key from there.
      */
     @ParameterizedTest
     @CsvSource({
@@ -170,13 +169,13 @@ class StaxMLDSAKeyValueInboundTest extends AbstractSignatureCreationTest {
         "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65,ML-DSA-65",
         "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87,ML-DSA-87"
     })
-    void testInboundVerifiesWithDerEncodedKeyValueAsKeyInfoChild(String sigAlgorithm, String jcaAlgorithm)
+    void testInboundVerifiesWithDerEncodedKeyValueNestedInKeyValue(String sigAlgorithm, String jcaAlgorithm)
             throws Exception {
         Assumptions.assumeTrue(isBcInstalled() && keyPairs.containsKey(jcaAlgorithm),
             "ML-DSA requires BouncyCastle 1.81+");
 
         KeyPair kp = keyPairs.get(jcaAlgorithm);
-        byte[] signed = moveDerEncodedKeyValueToKeyInfo(signWithKeyValue(sigAlgorithm, kp));
+        byte[] signed = nestDerEncodedKeyValueInKeyValue(signWithKeyValue(sigAlgorithm, kp));
 
         List<SecurityEvent> events = new ArrayList<>();
         Document verified = verifyInbound(signed, events);
@@ -190,27 +189,27 @@ class StaxMLDSAKeyValueInboundTest extends AbstractSignatureCreationTest {
         }
         Assertions.assertNotNull(resolved, "Expected a KeyValueTokenSecurityEvent carrying the resolved key");
         Assertions.assertArrayEquals(kp.getPublic().getEncoded(), resolved.getEncoded(),
-            "Key resolved from a KeyInfo-level DEREncodedKeyValue must be the signer's public key");
+            "Key resolved from a KeyValue-nested DEREncodedKeyValue must be the signer's public key");
     }
 
     /**
-     * Re-parents the emitted {@code dsig11:DEREncodedKeyValue} from inside {@code ds:KeyValue} to
-     * be a direct child of {@code ds:KeyInfo} (removing the now-empty KeyValue), giving the
-     * canonical XML Signature 1.1 layout. KeyInfo is outside the signed content, so the
-     * signature stays valid.
+     * Wraps the emitted {@code dsig11:DEREncodedKeyValue} in a {@code ds:KeyValue}, giving the
+     * layout earlier releases emitted. KeyInfo is outside the signed content, so the signature
+     * stays valid.
      */
-    private byte[] moveDerEncodedKeyValueToKeyInfo(byte[] signed) throws Exception {
+    private byte[] nestDerEncodedKeyValueInKeyValue(byte[] signed) throws Exception {
         Document document;
         try (InputStream is = new ByteArrayInputStream(signed)) {
             document = XMLUtils.read(is, false);
         }
         Element keyInfo = (Element) document.getElementsByTagNameNS(Constants.SignatureSpecNS, "KeyInfo").item(0);
-        Element keyValue = (Element) keyInfo.getElementsByTagNameNS(Constants.SignatureSpecNS, "KeyValue").item(0);
-        Element der = (Element) keyValue.getElementsByTagNameNS(
+        Element der = (Element) keyInfo.getElementsByTagNameNS(
             "http://www.w3.org/2009/xmldsig11#", "DEREncodedKeyValue").item(0);
-        Assertions.assertNotNull(der, "Expected a DEREncodedKeyValue inside KeyValue to re-parent");
-        keyValue.removeChild(der);
-        keyInfo.replaceChild(der, keyValue);
+        Assertions.assertNotNull(der, "Expected a DEREncodedKeyValue to wrap");
+        Assertions.assertSame(keyInfo, der.getParentNode(), "Expected the DEREncodedKeyValue directly under KeyInfo");
+        Element keyValue = document.createElementNS(Constants.SignatureSpecNS, keyInfo.getPrefix() + ":KeyValue");
+        keyInfo.replaceChild(keyValue, der);
+        keyValue.appendChild(der);
 
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         javax.xml.transform.TransformerFactory.newInstance().newTransformer().transform(
