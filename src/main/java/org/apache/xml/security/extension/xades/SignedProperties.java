@@ -48,4 +48,9 @@ public class SignedProperties extends XAdESElementProxy {
     public void setSignedSignatureProperties(SignedSignatureProperties ssp) {
         appendSelf(ssp);
     }
+
+    /** To be called after {@link #setSignedSignatureProperties}: the schema prescribes this order. */
+    public void setSignedDataObjectProperties(SignedDataObjectProperties sdop) {
+        appendSelf(sdop);
+    }
 }

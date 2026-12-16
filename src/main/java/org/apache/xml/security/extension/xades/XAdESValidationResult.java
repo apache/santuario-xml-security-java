@@ -34,15 +34,23 @@ import java.util.List;
  *       XAdES-B-B properties are present but one or more checks failed;
  *       details are in {@link #getViolations()}.</li>
  * </ol>
+ *
+ * <p>{@link #getWarnings()} never affects the outcome. Instances are immutable.
  */
 public final class XAdESValidationResult {
 
     private final boolean xadesPresent;
     private final List<String> violations;
+    private final List<String> warnings;
 
     XAdESValidationResult(boolean xadesPresent, List<String> violations) {
+        this(xadesPresent, violations, Collections.emptyList());
+    }
+
+    XAdESValidationResult(boolean xadesPresent, List<String> violations, List<String> warnings) {
         this.xadesPresent = xadesPresent;
-        this.violations = Collections.unmodifiableList(violations);
+        this.violations = List.copyOf(violations);
+        this.warnings = List.copyOf(warnings);
     }
 
     /** Returns a result indicating no XAdES properties were found. */
@@ -75,11 +83,20 @@ public final class XAdESValidationResult {
         return violations;
     }
 
+    /**
+     * Returns an unmodifiable list of schema validation warnings. They are informational: a result
+     * with warnings only is valid.
+     */
+    public List<String> getWarnings() {
+        return warnings;
+    }
+
     @Override
     public String toString() {
         if (!xadesPresent) {
             return "XAdESValidationResult[xadesPresent=false]";
         }
-        return "XAdESValidationResult[valid=" + isValid() + ", violations=" + violations + "]";
+        return "XAdESValidationResult[valid=" + isValid() + ", violations=" + violations
+                + ", warnings=" + warnings + "]";
     }
 }

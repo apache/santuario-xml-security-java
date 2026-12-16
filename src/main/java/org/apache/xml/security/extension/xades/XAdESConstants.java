@@ -35,8 +35,8 @@ public final class XAdESConstants {
     }
 
     /**
-     * Algorithm URIs accepted for certificate digest in XAdES {@code CertDigest}, and by
-     * {@link XAdESBBValidator} for the SignedProperties {@code ds:Reference} digest.
+     * Algorithm URIs accepted for the certificate digest in XAdES {@code CertDigest} and for the
+     * digest of the SignedProperties {@code ds:Reference}.
      * Only SHA-2 and SHA-3 variants with at least 256-bit output are permitted;
      * MD5, SHA-1, SHA-224, and other weak/deprecated algorithms are rejected.
      * Used by both {@link XAdESSignatureProcessor} (signing) and {@link XAdESBBValidator} (validation)
@@ -68,15 +68,26 @@ public final class XAdESConstants {
     public static final String XADES_V132_PREFIX = "xades132";
     public static final String XADES_V141_PREFIX = "xades141";
 
-    /** Reference type URI identifying a reference that covers {@code ds:SignedProperties}. */
+    /** Reference type URI identifying a reference that covers {@code xades132:SignedProperties}. */
     public static final String REFERENCE_TYPE_SIGNEDPROPERTIES = "http://uri.etsi.org/01903#SignedProperties";
 
+    /** Reference type URI identifying a reference to the signature value that is countersigned. */
+    public static final String REFERENCE_TYPE_COUNTERSIGNED_SIGNATURE =
+            "http://uri.etsi.org/01903#CountersignedSignature";
+
     public static final String TAG_QUALIFYING_PROPERTIES = "QualifyingProperties";
+    public static final String TAG_QUALIFYING_PROPERTIES_REFERENCE = "QualifyingPropertiesReference";
     public static final String TAG_SIGNED_PROPERTIES = "SignedProperties";
     public static final String TAG_SIGNED_SIGNATURE_PROPERTIES = "SignedSignatureProperties";
+    public static final String TAG_SIGNED_DATA_OBJECT_PROPERTIES = "SignedDataObjectProperties";
+    public static final String TAG_DATA_OBJECT_FORMAT = "DataObjectFormat";
+    public static final String TAG_MIME_TYPE = "MimeType";
     public static final String TAG_SIGNING_CERTIFICATE = "SigningCertificate";
     public static final String TAG_SIGNING_CERTIFICATE_V2 = "SigningCertificateV2";
     public static final String TAG_CERT = "Cert";
     public static final String TAG_CERT_DIGEST = "CertDigest";
+    public static final String TAG_SIGNING_TIME = "SigningTime";
+    public static final String TAG_SIGNATURE_PRODUCTION_PLACE = "SignatureProductionPlace";
+    public static final String TAG_SIGNER_ROLE = "SignerRole";
     public static final String TAG_SIGNATURE_POLICY_IMPLIED = "SignaturePolicyImplied";
 }

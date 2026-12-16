@@ -18,19 +18,25 @@
  */
 package org.apache.xml.security.stax.impl.util;
 
-import java.util.UUID;
-
 /**
+ * Generates random Ids for the StAX stack, such as those of {@code ds:Signature} and
+ * {@code xenc:EncryptedData} elements and of security tokens.
+ *
+ * <p>This class only delegates to {@link org.apache.xml.security.utils.IDGenerator}. The DOM stack needs
+ * the same Ids, but should not depend on an implementation class of the StAX stack.
+ * This class is kept for the StAX code, and any external code, that already uses it. New code should use
+ * the common class.
  */
 public class IDGenerator {
 
+    /**
+     * Generates a random Id.
+     *
+     * @param prefix start of the Id, or {@code null} for a default one
+     * @return the prefix followed by a random UUID
+     * @see org.apache.xml.security.utils.IDGenerator#generateID(String)
+     */
     public static String generateID(String prefix) {
-        String id = UUID.randomUUID().toString();
-        if (prefix != null) {
-            return prefix + id;
-        } else {
-            //always prepend a constant character to get a schema-valid id!:
-            return "G" + id;
-        }
+        return org.apache.xml.security.utils.IDGenerator.generateID(prefix);
     }
 }

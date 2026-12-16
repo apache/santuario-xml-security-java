@@ -16,28 +16,28 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.xml.security.extension.xades;
+package org.apache.xml.security.utils;
 
-import org.w3c.dom.Document;
+import java.util.UUID;
 
 /**
- * Proxy for the {@code xades132:SigningCertificate} element.
- *
- * <p>Contains one or more {@link Cert} children, each carrying a certificate
- * digest and issuer/serial information.
+ * Generates random values for XML {@code Id} attributes.
  */
-public class SigningCertificate extends XAdESElementProxy {
+public final class IDGenerator {
 
-    public SigningCertificate(Document doc) {
-        super(doc);
+    private static final String DEFAULT_PREFIX = "G";
+
+    private IDGenerator() {
     }
 
-    @Override
-    public String getBaseLocalName() {
-        return "SigningCertificate";
-    }
-
-    public void addCert(Cert cert) {
-        appendSelf(cert);
+    /**
+     * Generates a random Id.
+     *
+     * @param prefix start of the Id, or {@code null} for a default one. It must begin with a letter or
+     *               underscore, as an XML ID cannot begin with a digit; this is not checked
+     * @return the prefix followed by a random UUID
+     */
+    public static String generateID(String prefix) {
+        return (prefix == null ? DEFAULT_PREFIX : prefix) + UUID.randomUUID();
     }
 }

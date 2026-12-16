@@ -22,18 +22,12 @@ import org.apache.xml.security.utils.XMLUtils;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
-import java.math.BigInteger;
-
 /**
  * Proxy for the {@code xades132:Cert} element.
  *
- * <p>Holds certificate identification data:
- * <ul>
- *   <li>{@code CertDigest} — digest of the DER-encoded certificate,
- *       using {@code ds:DigestMethod} and {@code ds:DigestValue}</li>
- *   <li>{@code IssuerSerial} — issuer distinguished name and serial number,
- *       using {@code ds:X509IssuerName} and {@code ds:X509SerialNumber}</li>
- * </ul>
+ * <p>Identifies a certificate by {@code CertDigest}, the digest of the DER-encoded certificate, using
+ * {@code ds:DigestMethod} and {@code ds:DigestValue}. The optional {@code IssuerSerialV2} is not
+ * written: ETSI EN 319 132-1 V1.3.1, clause 6.3, says baseline signatures should not include it.
  *
  * <pre>{@code
  * <xades132:Cert>
@@ -41,10 +35,6 @@ import java.math.BigInteger;
  *     <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
  *     <ds:DigestValue>base64...</ds:DigestValue>
  *   </xades132:CertDigest>
- *   <xades132:IssuerSerial>
- *     <ds:X509IssuerName>CN=...</ds:X509IssuerName>
- *     <ds:X509SerialNumber>12345</ds:X509SerialNumber>
- *   </xades132:IssuerSerial>
  * </xades132:Cert>
  * }</pre>
  */
@@ -78,26 +68,5 @@ public class Cert extends XAdESElementProxy {
         certDigest.appendChild(digestValueEl);
 
         appendSelf(certDigest);
-    }
-
-    /**
-     * Appends a {@code <xades132:IssuerSerial>} child containing the certificate's
-     * issuer distinguished name and serial number.
-     *
-     * @param issuerName   RFC 2253 issuer distinguished name
-     * @param serialNumber certificate serial number
-     */
-    public void setIssuerSerial(String issuerName, BigInteger serialNumber) {
-        Element issuerSerial = createXAdESChild("IssuerSerial");
-
-        Element issuerNameEl = createDsChild("X509IssuerName");
-        issuerNameEl.setTextContent(issuerName);
-        issuerSerial.appendChild(issuerNameEl);
-
-        Element serialEl = createDsChild("X509SerialNumber");
-        serialEl.setTextContent(serialNumber.toString());
-        issuerSerial.appendChild(serialEl);
-
-        appendSelf(issuerSerial);
     }
 }

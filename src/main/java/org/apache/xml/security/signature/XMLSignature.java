@@ -38,6 +38,7 @@ import org.apache.xml.security.algorithms.implementations.SignatureMLDSA;
 import org.apache.xml.security.c14n.Canonicalizer;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.extension.SignatureProcessor;
+import org.apache.xml.security.extension.xades.XAdESUtils;
 import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.keys.content.X509Data;
 import org.apache.xml.security.transforms.Transforms;
@@ -551,6 +552,11 @@ public final class XMLSignature extends SignatureElementProxy {
      * This will parse the element and construct the Java Objects.
      * That will allow a user to validate the signature.
      *
+     * <p>The {@code Id} attributes of elements that belong to the signature itself, such as
+     * {@code ds:Object}, {@code ds:Manifest} and the XAdES {@code SignedProperties}, are registered as XML
+     * IDs, so that references to them can be resolved. Callers remain responsible for the Ids of their own
+     * signed elements, and should register these before creating this object.
+     *
      * @param element ds:Signature element that contains the whole signature
      * @param baseURI URI to be prepended to all relative URIs
      * @param secureValidation whether secure secureValidation is enabled or not
@@ -645,6 +651,8 @@ public final class XMLSignature extends SignatureElementProxy {
                             new Manifest(childElem, baseURI);
                         } else if (XMLUtils.elementIsInSignatureSpace(childElem, Constants._TAG_SIGNATUREPROPERTIES)) {
                             new SignatureProperties(childElem, baseURI);
+                        } else {
+                            XAdESUtils.registerSignedPropertiesId(childElem);
                         }
                     } catch (RuntimeException ex) {
                         throw new XMLSignatureException(ex);

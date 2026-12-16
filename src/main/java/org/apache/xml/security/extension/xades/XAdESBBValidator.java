@@ -25,19 +25,23 @@ import org.apache.xml.security.signature.SignedInfo;
 import org.apache.xml.security.signature.XMLSignature;
 import org.apache.xml.security.signature.XMLSignatureInput;
 import org.apache.xml.security.transforms.Transforms;
-import org.apache.xml.security.utils.ClassLoaderUtils;
 import org.apache.xml.security.utils.Constants;
 import org.apache.xml.security.utils.XMLUtils;
 import org.w3c.dom.Element;
 import org.w3c.dom.ls.LSInput;
 import org.w3c.dom.ls.LSResourceResolver;
+import org.xml.sax.ErrorHandler;
 import org.xml.sax.SAXException;
+import org.xml.sax.SAXNotRecognizedException;
+import org.xml.sax.SAXNotSupportedException;
+import org.xml.sax.SAXParseException;
 
 import javax.xml.XMLConstants;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamSource;
 import javax.xml.validation.Schema;
 import javax.xml.validation.SchemaFactory;
+import javax.xml.validation.SchemaFactoryConfigurationError;
 import javax.xml.validation.Validator;
 import java.io.IOException;
 import java.io.InputStream;
@@ -47,13 +51,17 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Validates XAdES-B-B (Basic Electronic Signature) qualifying properties embedded in an
  * {@link XMLSignature}.
  *
- * <h3>Validation performed</h3>
+ * <p><b>Validation performed</b></p>
  * <ol>
  *   <li><b>Presence check</b> — XAdES is present if {@code ds:SignedInfo} contains a
  *       {@code ds:Reference} with {@code @Type} {@link XAdESConstants#REFERENCE_TYPE_SIGNEDPROPERTIES}
@@ -61,7 +69,11 @@ import java.util.List;
  *       itself a direct child of the {@code ds:Signature}.  If neither holds the result is reported
  *       as {@link XAdESValidationResult#isXAdESPresent()} == {@code false}.  A SignedProperties
  *       reference without {@code QualifyingProperties} at that location, or more than one
- *       {@code QualifyingProperties}, is a violation.</li>
+ *       {@code QualifyingProperties}, is a violation.  {@code QualifyingProperties} in the namespace
+ *       of another XAdES version, such as v1.1.1, is not recognised: it is reported as not present,
+ *       or as a violation if {@code ds:SignedInfo} contains the {@code ds:Reference} above.
+ *       {@code QualifyingPropertiesReference} is always a violation: the baseline does not allow
+ *       it.</li>
  *   <li><b>SignedProperties binding</b> — the {@code QualifyingProperties} must have exactly one
  *       direct child {@code xades132:SignedProperties} with an {@code Id}, and {@code ds:SignedInfo}
  *       must contain exactly one {@code ds:Reference} whose {@code @Type} equals
@@ -71,89 +83,168 @@ import java.util.List;
  *       must verify. If the binding fails, the remaining checks are skipped: properties that
  *       are not covered by the signature are never reported as validated.</li>
  *   <li><b>XSD structural validation</b> — validates the {@code QualifyingProperties} subtree
- *       against the bundled XAdES v1.3.2 schema ({@code XAdES01903v132-201601.xsd}).</li>
+ *       against the bundled XAdES v1.3.2 schema ({@code XAdES01903v132-201601.xsd}) and, for the
+ *       unsigned properties added there, the v1.4.1 schema ({@code XAdES01903v141-202107.xsd}). That
+ *       v1.4.1 schema does not define {@code AnyValidationData} and {@code RenewedDigestsV2}:
+ *       signatures with these unsigned properties are rejected.</li>
  *   <li><b>Target attribute</b> — {@code QualifyingProperties/@Target} must equal
  *       {@code "#"} + the signature element {@code Id}.</li>
  *   <li><b>Signing certificate digest</b> — the {@code CertDigest} value at
- *       {@code SignedProperties/SignedSignatureProperties/SigningCertificateV2/Cert[1]} (or
- *       {@code SigningCertificate/Cert[1]}) must match the SHA-256 (or configured algorithm) digest
- *       of the provided signing certificate. Having both elements is a violation.</li>
+ *       {@code SignedProperties/SignedSignatureProperties/SigningCertificateV2/Cert[1]} must match
+ *       the digest of the provided signing certificate. Only the digest is compared:
+ *       {@code IssuerSerial} and {@code IssuerSerialV2} are unverified hints (ETSI EN 319 132-1,
+ *       clause 5.2.2, note 2), so callers must not rely on them.</li>
+ *   <li><b>Baseline properties</b> (ETSI EN 319 132-1 V1.3.1, clause 6.3) — {@code SigningTime} and
+ *       {@code SigningCertificateV2} must be present. The properties they or others replace,
+ *       {@code SigningCertificate}, {@code SignatureProductionPlace} and {@code SignerRole}, must not
+ *       be, unless {@link #withAllowLegacyProperties} is used. Having both versions of the signing
+ *       certificate is always a violation.</li>
+ *   <li><b>Data objects</b> — {@code ds:SignedInfo} must have a {@code ds:Reference} besides the one to
+ *       {@code SignedProperties}. Each {@code ds:Reference}, except to {@code SignedProperties} and to a
+ *       countersigned signature, must have a unique {@code Id} and exactly one
+ *       {@code DataObjectFormat} with a {@code MimeType}. A {@code DataObjectFormat} for anything else,
+ *       such as a {@code ds:Reference} in a {@code ds:Manifest}, is a violation. The
+ *       {@code MimeType} is not compared with the data or with {@code ds:Object/@MimeType}.</li>
+ *   <li><b>Certificate in KeyInfo</b> — {@code ds:KeyInfo/ds:X509Data} must contain the provided
+ *       signing certificate. {@code ds:KeyInfo} is not necessarily signed: this only checks
+ *       conformance and says nothing about trust.</li>
  * </ol>
  *
- * <p>The validator re-verifies the digest of the {@code SignedProperties} reference only.
- * The caller must still perform core {@link XMLSignature} verification
- * ({@code SignatureValue} and all other references) and decide whether the signing certificate
- * is trusted.
+ * <p><b>Id handling</b></p>
+ * <p>The {@code SignedProperties} reference can only be resolved if the {@code Id} of that element is
+ * registered as an XML ID. {@link XMLSignature} does this when it parses the signature, so callers do not
+ * need to, and {@code validate()} and {@link XMLSignature#checkSignatureValue} can be called in any order.
+ * The validator does not change Id registrations.
+ * <ul>
+ *   <li>If the {@code Id} is already registered for another element, that registration is kept and the
+ *       result is invalid.</li>
+ *   <li>Callers remain responsible for the Ids of <b>their own</b> signed elements. Register these
+ *       before creating the {@code XMLSignature}, one specific element at a time; never register every
+ *       Id-like attribute of an untrusted document, as that enables signature wrapping.</li>
+ * </ul>
  *
- * <h3>What is and isn't covered</h3>
- * <p>Only {@code xades132:SignedProperties} is bound to the signature.
- * {@code QualifyingProperties/@Target}, {@code UnsignedProperties} and anything else outside
- * {@code SignedProperties} are only checked for structure. A valid result does not make them
- * trustworthy: callers must verify such content (for example timestamp tokens) independently.
+ * <p><b>What a valid result does not mean</b></p>
+ * <p>The validator checks the XAdES properties and the digest of the {@code SignedProperties}
+ * reference. {@link XAdESValidationResult#isValid()} does not cover:
+ * <ul>
+ *   <li>{@code SignatureValue} and the other references: call {@link XMLSignature#checkSignatureValue}
+ *       with the same certificate</li>
+ *   <li>whether the signing certificate is trusted, unexpired and not revoked</li>
+ *   <li>whether the references cover the content that the application uses (signature wrapping)</li>
+ *   <li>{@code UnsignedProperties}, including timestamps, and anything else outside
+ *       {@code SignedProperties}: it is not bound to the signature, and only its structure is checked.
+ *       Such content must be verified independently</li>
+ *   <li>{@code SigningTime}: it is what the signer claims, not proof of time</li>
+ * </ul>
  *
- * <h3>Usage</h3>
+ * <p><b>Usage</b></p>
  * <pre>{@code
- * XAdESBBValidator validator = new XAdESBBValidator();
- * XAdESValidationResult result = validator.validate(signature, signingCertificate);
- * if (!result.isValid()) {
- *     // reject: either XAdES is absent or a check failed
- *     result.getViolations().forEach(System.out::println);
- * }
+ * XMLSignature signature = new XMLSignature(signatureElement, "", true);
+ * XAdESValidationResult result = new XAdESBBValidator().validate(signature, signingCertificate);
+ * // not accepted if XAdES is absent, a XAdES check failed or core verification failed
+ * boolean accepted = result.isValid() && signature.checkSignatureValue(signingCertificate);
+ * // still to be checked: certificate trust, and what the references cover
  * }</pre>
+ *
+ * <p>Messages may contain values from the signature. These are shortened and stripped of control
+ * characters, and the number of messages per check is limited, so they can be logged.
  *
  * <p>{@link XAdESValidationResult#isXAdESPresent()} is informational. Callers that require XAdES
  * must check {@link XAdESValidationResult#isValid()}.
  *
- * <p>The schema is loaded once at class-load time and reused across instances.
+ * <p>The schema is loaded once at class-load time and reused across instances. If it cannot be
+ * loaded, every signature with XAdES properties is reported as invalid.
  *
  * @see <a href="https://www.etsi.org/deliver/etsi_en/319100_319199/31913201/01.03.01_60/en_31913201v010301p.pdf">
  *      ETSI EN 319 132-1 (XAdES)</a>
  */
 public final class XAdESBBValidator {
 
-    private static final String XADES_SCHEMA_RESOURCE =
-            "bindings/schemas/XAdES01903v132-201601.xsd";
+    private static final String SCHEMA_PATH = "/bindings/schemas/";
 
+    /** The v1.3.2 schema, imported by the v1.4.1 root schema. */
+    private static final String XADES_V132_SCHEMA = "XAdES01903v132-201601.xsd";
+
+    /** Root schema. */
+    static final String XADES_V141_SCHEMA = "XAdES01903v141-202107.xsd";
+
+    /** The only schemas that may be imported by the root schema. */
+    private static final Set<String> IMPORTED_SCHEMAS = Set.of("xmldsig-core-schema.xsd", XADES_V132_SCHEMA);
 
     /**
      * Schema is thread-safe once constructed; load once and share.
      * Null if schema loading failed at class init time.
      */
-    private static final Schema XADES_SCHEMA = loadSchema();
+    private static final Schema XADES_SCHEMA = loadSchema(XADES_V141_SCHEMA);
 
-    private static Schema loadSchema() {
-        try {
+    /**
+     * Loads a bundled schema. Never throws for a missing or broken schema or parser: this runs in the
+     * static initializer, where an exception would make the class unusable.
+     *
+     * @param resource file name of the schema in {@code /bindings/schemas/}
+     * @return the schema, or {@code null} if it cannot be loaded
+     */
+    static Schema loadSchema(String resource) {
+        try (InputStream is = openSchema(resource)) {
             SchemaFactory sf = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
             sf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            sf.setResourceResolver(new SchemeResourceResolver());
-            // load all schema resources from classpath and combine into a single schema
-            String xadesUri = resourceUri(XADES_SCHEMA_RESOURCE);
-            try (InputStream xadesIs = ClassLoaderUtils.getResourceAsStream(
-                    XADES_SCHEMA_RESOURCE, XAdESBBValidator.class)) {
-                return sf.newSchema(new StreamSource(xadesIs, xadesUri));
-            }
-        } catch (SAXException | IOException e) {
+            denyExternalAccess(sf::setProperty);
+            sf.setResourceResolver(new SchemaResourceResolver());
+            return sf.newSchema(new StreamSource(is, resource));
+        } catch (SAXException | IOException | RuntimeException | SchemaFactoryConfigurationError e) {
             // Logged here; validate() reports the violation rather than crashing callers
             System.getLogger(XAdESBBValidator.class.getName())
                     .log(System.Logger.Level.ERROR,
-                            "Failed to load XAdES schema — XSD validation will be skipped", e);
+                            "Failed to load XAdES schema - all XAdES signatures will be rejected", e);
             return null;
         }
     }
 
-    private static String resourceUri(String path) {
-        java.net.URL url = ClassLoaderUtils.getResource(path, XAdESBBValidator.class);
-        if (url == null) {
-            throw new IllegalStateException("XAdES schema not found on classpath: " + path);
+    /**
+     * Opens a bundled schema through this class, not the thread context class loader: that one may be
+     * {@code null}, or supply a different file with the same name.
+     */
+    private static InputStream openSchema(String resource) {
+        InputStream is = XAdESBBValidator.class.getResourceAsStream(SCHEMA_PATH + resource);
+        if (is == null) {
+            throw new IllegalStateException("XAdES schema not found: " + resource);
         }
-        return url.toExternalForm();
+        return is;
     }
 
+    /** Forbids access to external DTDs and schemas, where the XML parser supports these JAXP properties. */
+    private static void denyExternalAccess(PropertySetter setter) throws SAXException {
+        for (String property : List.of(XMLConstants.ACCESS_EXTERNAL_DTD, XMLConstants.ACCESS_EXTERNAL_SCHEMA)) {
+            try {
+                setter.setProperty(property, "");
+            } catch (SAXNotRecognizedException | SAXNotSupportedException e) {
+                // e.g. Apache Xerces; imports are still limited by SchemaResourceResolver
+                System.getLogger(XAdESBBValidator.class.getName())
+                        .log(System.Logger.Level.DEBUG, "XML parser does not support {0}", property);
+            }
+        }
+    }
+
+    /** {@code setProperty} of {@link SchemaFactory} or {@link Validator}. */
+    @FunctionalInterface
+    private interface PropertySetter {
+        void setProperty(String name, Object value) throws SAXNotRecognizedException, SAXNotSupportedException;
+    }
 
     /** Maximum length of an attacker-influenced value embedded in a violation message. */
     private static final int MAX_MESSAGE_VALUE_LENGTH = 256;
 
+    /** Maximum number of messages of one kind; unsigned content can cause any number of errors. */
+    static final int MAX_MESSAGES = 50;
+
+    private static final String ID_ATTRIBUTE = "Id";
+
     private final boolean secureValidation;
+
+    private final boolean allowLegacyProperties;
+
+    /** {@code null} if the schema could not be loaded. */
+    private final Schema schema;
 
     public XAdESBBValidator() {
         this(true);
@@ -166,7 +257,31 @@ public final class XAdESBBValidator {
      *                         input the {@link XMLSignature} must also be created with secure validation on.
      */
     public XAdESBBValidator(boolean secureValidation) {
+        this(secureValidation, XADES_SCHEMA);
+    }
+
+    /** For tests: uses the given schema, where {@code null} means that it could not be loaded. */
+    XAdESBBValidator(boolean secureValidation, Schema schema) {
+        this(secureValidation, false, schema);
+    }
+
+    private XAdESBBValidator(boolean secureValidation, boolean allowLegacyProperties, Schema schema) {
         this.secureValidation = secureValidation;
+        this.allowLegacyProperties = allowLegacyProperties;
+        this.schema = schema;
+    }
+
+    /**
+     * Returns a validator with the same settings that does or does not accept the properties that the
+     * baseline has replaced: {@code SigningCertificate} (instead of {@code SigningCertificateV2}),
+     * {@code SignatureProductionPlace} and {@code SignerRole}. By default they are not accepted. All
+     * other checks stay the same; the digest in {@code SigningCertificate} is verified too.
+     *
+     * @param allowLegacyProperties {@code true} to accept existing signatures with these properties
+     * @return a new validator; this one is not changed
+     */
+    public XAdESBBValidator withAllowLegacyProperties(boolean allowLegacyProperties) {
+        return new XAdESBBValidator(secureValidation, allowLegacyProperties, schema);
     }
 
     /**
@@ -179,23 +294,45 @@ public final class XAdESBBValidator {
      * @param signingCertificate the certificate used to create the signature;
      *                           used to check the {@code CertDigest} value; must not be
      *                           {@code null}, a {@code null} value makes the result invalid
-     * @return validation result; never {@code null}
+     * @return validation result; never {@code null}. An unexpected error while processing the
+     *         signature is reported as a violation
      */
     public XAdESValidationResult validate(XMLSignature signature,
                                           X509Certificate signingCertificate) {
+        Objects.requireNonNull(signature, "signature");
         List<String> violations = new ArrayList<>();
+        try {
+            return validate(signature, signingCertificate, violations);
+        } catch (RuntimeException e) {
+            // Malformed input must not crash the caller, as in XMLSignature.checkSignatureValue
+            System.getLogger(XAdESBBValidator.class.getName())
+                    .log(System.Logger.Level.DEBUG, "Unexpected error during XAdES validation", e);
+            violations.add("Unexpected error during XAdES validation: " + sanitize(e.toString()));
+            return new XAdESValidationResult(true, violations);
+        }
+    }
 
+    private XAdESValidationResult validate(XMLSignature signature,
+                                           X509Certificate signingCertificate,
+                                           List<String> violations) {
         // Presence is decided from SignedInfo too: it is covered by SignatureValue, so an attacker
         // cannot hide XAdES by moving the unsigned ds:Object
-        List<Reference> spRefs;
+        List<Reference> references;
         try {
-            spRefs = findSignedPropertiesReferences(signature.getSignedInfo());
+            references = getReferences(signature.getSignedInfo());
         } catch (XMLSecurityException e) {
             violations.add("Cannot read ds:SignedInfo references: " + sanitize(e.getMessage()));
             return new XAdESValidationResult(true, violations);
         }
 
-        List<Element> qualifyingPropsList = findQualifyingProperties(signature);
+        List<Reference> spRefs = findSignedPropertiesReferences(references);
+
+        if (!findInObjects(signature, XAdESConstants.TAG_QUALIFYING_PROPERTIES_REFERENCE).isEmpty()) {
+            violations.add("xades132:QualifyingPropertiesReference is not allowed");
+            return new XAdESValidationResult(true, violations);
+        }
+
+        List<Element> qualifyingPropsList = findInObjects(signature, XAdESConstants.TAG_QUALIFYING_PROPERTIES);
         if (qualifyingPropsList.isEmpty()) {
             if (spRefs.isEmpty()) {
                 return XAdESValidationResult.notPresent();
@@ -213,43 +350,62 @@ public final class XAdESBBValidator {
 
         Element signedProps = findSignedProperties(qualifyingProps, violations);
         if (signedProps == null
-                || !validateSignedPropertiesBinding(spRefs, signedProps, violations)) {
-            // Unbound properties are attacker-controlled: do not validate their content
+                || !validateSignedPropertiesReference(spRefs, signedProps, violations)) {
             return new XAdESValidationResult(true, violations);
         }
 
-        validateSchema(qualifyingProps, violations);
-        validateTarget(qualifyingProps, signature, violations);
-        if (signingCertificate == null) {
-            violations.add("No signing certificate provided — SigningCertificate binding cannot be verified");
-        } else {
-            validateCertDigest(signedProps, signingCertificate, violations);
+        // XMLSignature does not take over an Id that another element owns
+        String id = signedProps.getAttributeNS(null, ID_ATTRIBUTE);
+        Element idOwner = signedProps.getOwnerDocument().getElementById(id);
+        if (idOwner != null && idOwner != signedProps) {
+            violations.add("SignedProperties Id '" + sanitize(id) + "' is already registered for another element");
+            return new XAdESValidationResult(true, violations);
         }
 
-        return new XAdESValidationResult(true, violations);
+        List<String> warnings = new ArrayList<>();
+        // Unbound properties are attacker-controlled: do not validate their content
+        if (validateSignedPropertiesBinding(spRefs.get(0), signedProps, violations)) {
+            validateSchema(qualifyingProps, violations, warnings);
+            validateTarget(qualifyingProps, signature, violations);
+            validateSignatureProperties(signedProps, violations);
+            validateDataObjects(references, signedProps, violations);
+            if (signingCertificate == null) {
+                violations.add("No signing certificate provided — SigningCertificate binding cannot be verified");
+            } else {
+                validateCertDigest(signedProps, signingCertificate, violations);
+                validateKeyInfo(signature, signingCertificate, violations);
+            }
+        }
+        return new XAdESValidationResult(true, violations, warnings);
     }
 
     /**
-     * Returns all {@code xades132:QualifyingProperties} that are direct children of a
+     * Returns all XAdES v1.3.2 elements with the given name that are direct children of a
      * {@code ds:Object} that is a direct child of the signature element. Elements nested
      * deeper (e.g. inside a counter-signature or a {@code ds:Manifest}) belong to other
      * structures and are ignored.
      */
-    private List<Element> findQualifyingProperties(XMLSignature signature) {
+    private static List<Element> findInObjects(XMLSignature signature, String localName) {
         List<Element> result = new ArrayList<>();
         for (Element object : XMLUtils.selectDsNodes(signature.getElement().getFirstChild(),
                 Constants._TAG_OBJECT)) {
             result.addAll(Arrays.asList(XMLUtils.selectNodes(object.getFirstChild(),
-                    XAdESConstants.XADES_V132_NS, XAdESConstants.TAG_QUALIFYING_PROPERTIES)));
+                    XAdESConstants.XADES_V132_NS, localName)));
         }
         return result;
     }
 
-    private static List<Reference> findSignedPropertiesReferences(SignedInfo signedInfo)
-            throws XMLSecurityException {
+    private static List<Reference> getReferences(SignedInfo signedInfo) throws XMLSecurityException {
         List<Reference> result = new ArrayList<>();
         for (int i = 0; i < signedInfo.getLength(); i++) {
-            Reference ref = signedInfo.item(i);
+            result.add(signedInfo.item(i));
+        }
+        return result;
+    }
+
+    private static List<Reference> findSignedPropertiesReferences(List<Reference> references) {
+        List<Reference> result = new ArrayList<>();
+        for (Reference ref : references) {
             if (XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES.equals(ref.getType())) {
                 result.add(ref);
             }
@@ -269,7 +425,7 @@ public final class XAdESBBValidator {
             return null;
         }
         Element signedProps = signedPropsList[0];
-        String id = signedProps.getAttributeNS(null, "Id");
+        String id = signedProps.getAttributeNS(null, ID_ATTRIBUTE);
         if (id.isBlank()) {
             violations.add("xades132:SignedProperties has no Id attribute and cannot be referenced");
             return null;
@@ -281,21 +437,24 @@ public final class XAdESBBValidator {
     // XSD validation
     // -------------------------------------------------------------------------
 
-    private void validateSchema(Element qualifyingProps, List<String> violations) {
-        if (XADES_SCHEMA == null) {
-            violations.add("XAdES schema not available — XSD validation skipped");
+    private void validateSchema(Element qualifyingProps, List<String> violations, List<String> warnings) {
+        if (schema == null) {
+            violations.add("XAdES schema not available — the structure cannot be validated");
             return;
         }
+        SchemaErrorCollector collector = new SchemaErrorCollector(violations, warnings);
         try {
-            Validator validator = XADES_SCHEMA.newValidator();
+            Validator validator = schema.newValidator();
             validator.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            // Collect all schema violations rather than stopping at first error
-            List<String> schemaViolations = new ArrayList<>();
-            validator.setErrorHandler(new SchemaErrorCollector(schemaViolations));
+            denyExternalAccess(validator::setProperty);
+            // Collects the schema violations rather than stopping at the first error
+            validator.setErrorHandler(collector);
             validator.validate(new DOMSource(qualifyingProps));
-            violations.addAll(schemaViolations);
         } catch (SAXException | IOException e) {
-            violations.add("XSD validation error: " + sanitize(e.getMessage()));
+            // A collector that stopped the validation has already reported why
+            if (!collector.isStopped()) {
+                violations.add("XSD validation error: " + sanitize(e.getMessage()));
+            }
         }
     }
 
@@ -316,48 +475,55 @@ public final class XAdESBBValidator {
         String expected = "#" + signatureId;
         if (!expected.equals(target)) {
             violations.add("QualifyingProperties/@Target '" + sanitize(target) +
-                    "' does not match expected '" + expected + "'");
+                    "' does not match expected '" + sanitize(expected) + "'");
         }
     }
 
     /**
-     * Verifies that {@code signedProps} is the element covered by the signature: exactly one
-     * {@code SignedProperties}-typed reference exists, it points at and dereferences to this
-     * element, it only uses canonicalization transforms and its digest verifies.
+     * Verifies that exactly one {@code SignedProperties}-typed reference exists and that its URI names
+     * the {@code Id} of {@code signedProps}. Nothing is dereferenced.
+     *
+     * @return {@code true} if it does; otherwise a violation has been added
+     */
+    private static boolean validateSignedPropertiesReference(List<Reference> spRefs,
+                                                             Element signedProps,
+                                                             List<String> violations) {
+        if (spRefs.size() > 1) {
+            violations.add("Multiple ds:Reference elements with @Type='" +
+                    XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES + "' found");
+            return false;
+        }
+        if (spRefs.isEmpty()) {
+            violations.add("No ds:Reference with @Type='" +
+                    XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES +
+                    "' found — SignedProperties is not covered by the signature");
+            return false;
+        }
+        String id = signedProps.getAttributeNS(null, ID_ATTRIBUTE);
+        String uri = spRefs.get(0).getURI();
+        if (!XAdESUtils.isReferenceToId(uri, id)) {
+            violations.add("SignedProperties reference URI '" + sanitize(uri) +
+                    "' does not point to SignedProperties Id '" + sanitize(id) + "'");
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Verifies that {@code signedProps} is the element covered by the signature: the reference
+     * dereferences to this element, only uses canonicalization transforms and its digest verifies.
      *
      * @return {@code true} if the binding holds; otherwise a violation has been added
      */
-    private boolean validateSignedPropertiesBinding(List<Reference> spRefs,
+    private boolean validateSignedPropertiesBinding(Reference spRef,
                                                     Element signedProps,
                                                     List<String> violations) {
         try {
-            if (spRefs.size() > 1) {
-                violations.add("Multiple ds:Reference elements with @Type='" +
-                        XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES + "' found");
-                return false;
-            }
-            if (spRefs.isEmpty()) {
-                violations.add("No ds:Reference with @Type='" +
-                        XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES +
-                        "' found — SignedProperties is not covered by the signature");
-                return false;
-            }
-            Reference spRef = spRefs.get(0);
-
-            String id = signedProps.getAttributeNS(null, "Id");
-            String uri = spRef.getURI();
-            if (!("#" + id).equals(uri) && !("#xpointer(id('" + id + "'))").equals(uri)
-                    && !("#xpointer(id(\"" + id + "\"))").equals(uri)) {
-                violations.add("SignedProperties reference URI '" + sanitize(uri) +
-                        "' does not point to SignedProperties Id '" + sanitize(id) + "'");
-                return false;
-            }
-
             // The dereferenced node must be exactly the validated element; this also defeats
             // duplicate-Id wrapping when secure validation is disabled in the resolver
             XMLSignatureInput input = spRef.getContentsBeforeTransformation();
             if (input == null || input.getSubNode() != signedProps) {
-                violations.add("SignedProperties reference '" + sanitize(uri) +
+                violations.add("SignedProperties reference '" + sanitize(spRef.getURI()) +
                         "' does not resolve to the validated xades132:SignedProperties element");
                 return false;
             }
@@ -397,6 +563,104 @@ public final class XAdESBBValidator {
         }
     }
 
+    /** Checks which signature properties are present; their content is checked by the schema. */
+    private void validateSignatureProperties(Element signedProps, List<String> violations) {
+        Element ssp = firstChildElement(signedProps, XAdESConstants.TAG_SIGNED_SIGNATURE_PROPERTIES);
+        if (firstChildElement(ssp, XAdESConstants.TAG_SIGNING_TIME) == null) {
+            violations.add("Mandatory property SigningTime is missing");
+        }
+        boolean legacyCertificate = firstChildElement(ssp, XAdESConstants.TAG_SIGNING_CERTIFICATE) != null;
+        if (firstChildElement(ssp, XAdESConstants.TAG_SIGNING_CERTIFICATE_V2) == null
+                && !(allowLegacyProperties && legacyCertificate)) {
+            violations.add("Mandatory property SigningCertificateV2 is missing");
+        }
+        if (!allowLegacyProperties) {
+            for (String name : List.of(XAdESConstants.TAG_SIGNING_CERTIFICATE,
+                    XAdESConstants.TAG_SIGNATURE_PRODUCTION_PLACE, XAdESConstants.TAG_SIGNER_ROLE)) {
+                if (firstChildElement(ssp, name) != null) {
+                    violations.add("Deprecated property " + name + " is not allowed");
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that each signed data object has exactly one {@code DataObjectFormat}. Ids are compared as
+     * strings with those in {@code ds:SignedInfo}, not resolved in the document.
+     */
+    private static void validateDataObjects(List<Reference> references,
+                                            Element signedProps,
+                                            List<String> violations) {
+        if (references.size() < 2) {
+            violations.add("The signature covers nothing but its own SignedProperties");
+            return;
+        }
+        CappedMessages messages = new CappedMessages(violations, "Further data object violations omitted");
+
+        Map<String, Integer> referenceIds = new HashMap<>();
+        for (Reference ref : references) {
+            if (ref.getId() != null && !ref.getId().isBlank()) {
+                referenceIds.merge("#" + ref.getId(), 1, Integer::sum);
+            }
+        }
+
+        Map<String, Integer> formats = new HashMap<>();
+        Element sdop = firstChildElement(signedProps, XAdESConstants.TAG_SIGNED_DATA_OBJECT_PROPERTIES);
+        if (sdop != null) {
+            for (Element format : XMLUtils.selectNodes(sdop.getFirstChild(),
+                    XAdESConstants.XADES_V132_NS, XAdESConstants.TAG_DATA_OBJECT_FORMAT)) {
+                String target = format.getAttributeNS(null, "ObjectReference");
+                formats.merge(target, 1, Integer::sum);
+                if (!referenceIds.containsKey(target)) {
+                    messages.add("DataObjectFormat/@ObjectReference '" + sanitize(target)
+                            + "' does not name a ds:Reference in ds:SignedInfo");
+                }
+                Element mimeType = firstChildElement(format, XAdESConstants.TAG_MIME_TYPE);
+                if (mimeType == null || mimeType.getTextContent().isBlank()) {
+                    messages.add("DataObjectFormat for '" + sanitize(target) + "' has no MimeType");
+                }
+            }
+        }
+
+        for (Reference ref : references) {
+            if (XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES.equals(ref.getType())
+                    || XAdESConstants.REFERENCE_TYPE_COUNTERSIGNED_SIGNATURE.equals(ref.getType())) {
+                continue;
+            }
+            String id = ref.getId();
+            if (id == null || id.isBlank()) {
+                messages.add("ds:Reference with URI '" + sanitize(ref.getURI())
+                        + "' has no Id, so it has no DataObjectFormat");
+                continue;
+            }
+            if (referenceIds.get("#" + id) > 1) {
+                messages.add("More than one ds:Reference has the Id '" + sanitize(id) + "'");
+            }
+            int count = formats.getOrDefault("#" + id, 0);
+            if (count != 1) {
+                messages.add("ds:Reference with Id '" + sanitize(id) + "' must have exactly one DataObjectFormat, but has "
+                        + count);
+            }
+        }
+    }
+
+    private static void validateKeyInfo(XMLSignature signature,
+                                        X509Certificate signingCertificate,
+                                        List<String> violations) {
+        try {
+            if (!XAdESUtils.containsCertificate(
+                    XAdESUtils.findX509Data(signature.getElement()), signingCertificate.getEncoded())) {
+                violations.add("ds:KeyInfo/ds:X509Data does not contain the signing certificate");
+            }
+        } catch (CertificateEncodingException e) {
+            violations.add("Cannot encode signing certificate: " + sanitize(e.getMessage()));
+        }
+    }
+
+    /**
+     * Compares {@code CertDigest} with the digest of the signing certificate. {@code IssuerSerial} and
+     * {@code IssuerSerialV2} are not checked; see the class description.
+     */
     private void validateCertDigest(Element signedProps,
                                     X509Certificate signingCertificate,
                                     List<String> violations) {
@@ -461,8 +725,9 @@ public final class XAdESBBValidator {
     }
 
     /**
-     * Makes an attacker-influenced value safe to embed in a violation message: control
-     * characters (including CR/LF) are replaced with {@code '?'} and the value is truncated.
+     * Makes an attacker-influenced value safe to embed in a violation message: control characters
+     * (including CR/LF) and the Unicode line separators are replaced with {@code '?'} and the value
+     * is truncated.
      */
     private static String sanitize(String value) {
         if (value == null) {
@@ -472,7 +737,7 @@ public final class XAdESBBValidator {
         StringBuilder sb = new StringBuilder(truncated ? value.substring(0, MAX_MESSAGE_VALUE_LENGTH) : value);
         for (int i = 0; i < sb.length(); i++) {
             char c = sb.charAt(i);
-            if (Character.isISOControl(c) || c == ' ' || c == ' ') {
+            if (Character.isISOControl(c) || c == '\u2028' || c == '\u2029') {
                 sb.setCharAt(i, '?');
             }
         }
@@ -507,41 +772,77 @@ public final class XAdESBBValidator {
         return child.getTextContent();
     }
 
+    /** Adds at most {@link #MAX_MESSAGES} messages to a list, then one that says the rest is omitted. */
+    private static final class CappedMessages {
+
+        private final List<String> target;
+        private final String omittedMessage;
+        private int count;
+
+        CappedMessages(List<String> target, String omittedMessage) {
+            this.target = target;
+            this.omittedMessage = omittedMessage;
+        }
+
+        /** @return {@code false} if the message was omitted */
+        boolean add(String message) {
+            if (count > MAX_MESSAGES) {
+                return false;
+            }
+            count++;
+            boolean accepted = count <= MAX_MESSAGES;
+            target.add(accepted ? message : omittedMessage);
+            return accepted;
+        }
+    }
+
     /**
-     * The Schema Error Collector
+     * Collects schema errors as violations and schema warnings as warnings. Stops the validation when
+     * there are too many errors; warnings never stop it.
      */
-    private static final class SchemaErrorCollector implements org.xml.sax.ErrorHandler {
+    private static final class SchemaErrorCollector implements ErrorHandler {
 
-        private final List<String> violations;
+        private final CappedMessages violations;
+        private final CappedMessages warnings;
+        private boolean stopped;
 
-        SchemaErrorCollector(List<String> violations) {
-            this.violations = violations;
+        SchemaErrorCollector(List<String> violations, List<String> warnings) {
+            this.violations = new CappedMessages(violations, "Further XSD errors omitted");
+            this.warnings = new CappedMessages(warnings, "Further XSD warnings omitted");
+        }
+
+        boolean isStopped() {
+            return stopped;
         }
 
         @Override
-        public void warning(org.xml.sax.SAXParseException e) {
-            violations.add("XSD warning: " + sanitize(e.getMessage()));
+        public void warning(SAXParseException e) {
+            warnings.add("XSD warning: " + sanitize(e.getMessage()));
         }
 
         @Override
-        public void error(org.xml.sax.SAXParseException e) {
-            violations.add("XSD error: " + sanitize(e.getMessage()));
+        public void error(SAXParseException e) throws SAXException {
+            if (!violations.add("XSD error: " + sanitize(e.getMessage()))) {
+                stopped = true;
+                throw e;
+            }
         }
 
         @Override
-        public void fatalError(org.xml.sax.SAXParseException e) throws org.xml.sax.SAXException {
+        public void fatalError(SAXParseException e) throws SAXException {
             violations.add("XSD fatal error: " + sanitize(e.getMessage()));
+            stopped = true;
             throw e;
         }
     }
 
     /**
-     * LSResourceResolver that loads schema resources from the classpath. Used to resolve the XAdES schema and its
-     * dependencies (e.g. xmldsig-core-schema.xsd) during XSD validation. The schema files must be located in the
-     * "bindings/schemas/" directory on the classpath.
+     * Resolves the imports of the root schema to the bundled schemas. Any other name is refused with an
+     * exception: returning {@code null} would let the parser look it up itself, possibly on the file
+     * system or the network.
      */
-    private static final class SchemeResourceResolver implements LSResourceResolver {
-        private static final String resourcePath = "bindings/schemas/";
+    static final class SchemaResourceResolver implements LSResourceResolver {
+
         @Override
         public LSInput resolveResource(
                 String type,
@@ -550,13 +851,10 @@ public final class XAdESBBValidator {
                 String systemId,
                 String baseURI) {
 
-            // systemId is e.g. "xmldsig-core-schema.xsd"
-            String resource = resourcePath + systemId;
-            InputStream is =  ClassLoaderUtils.getResourceAsStream(resource, XAdESBBValidator.class);
-
-            if (is == null) {
-                throw new IllegalStateException("Cannot resolve schema: " + systemId);
+            if (systemId == null || !IMPORTED_SCHEMAS.contains(systemId)) {
+                throw new IllegalStateException("Unexpected schema import: " + systemId);
             }
+            InputStream is = openSchema(systemId);
 
             return new LSInput() {
                 @Override public Reader getCharacterStream() { return null; }

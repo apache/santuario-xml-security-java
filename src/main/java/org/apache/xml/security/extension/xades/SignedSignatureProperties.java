@@ -22,6 +22,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 
 /**
@@ -30,9 +31,9 @@ import java.time.format.DateTimeFormatter;
  * <p>Orchestrates the mandatory and optional children for XAdES-B-B:
  * <ul>
  *   <li>{@code SigningTime} — mandatory, set via {@link #setSigningTime}</li>
- *   <li>{@code SigningCertificate} — mandatory, set via {@link #setSigningCertificate}</li>
+ *   <li>{@code SigningCertificateV2} — mandatory, set via {@link #setSigningCertificate}</li>
  *   <li>{@code SignaturePolicyIdentifier/SignaturePolicyImplied} — optional, via {@link #setSignaturePolicyImplied}</li>
- *   <li>{@code SignatureProductionPlace} — optional, via {@link #setSignatureProductionPlace}</li>
+ *   <li>{@code SignatureProductionPlaceV2} — optional, via {@link #setSignatureProductionPlace}</li>
  * </ul>
  */
 public class SignedSignatureProperties extends XAdESElementProxy {
@@ -46,14 +47,25 @@ public class SignedSignatureProperties extends XAdESElementProxy {
         return "SignedSignatureProperties";
     }
 
-    /** Appends a {@code <xades132:SigningTime>} child with an ISO-8601 timestamp. */
+    /**
+     * Appends a {@code <xades132:SigningTime>} child with an ISO-8601 timestamp, converted to UTC.
+     *
+     * <p>UTC is required for the baseline levels by ETSI EN 319 132-1 V1.3.1, clause 6.3, requirement h):
+     * "The generator shall include the claimed UTC time when the signature was generated as content of the
+     * SigningTime qualifying property."
+     *
+     * @param dateTime the claimed signing time, with any offset
+     * @see <a href="https://www.etsi.org/deliver/etsi_en/319100_319199/31913201/01.03.01_60/en_31913201v010301p.pdf">
+     *      ETSI EN 319 132-1 (XAdES)</a>
+     */
     public void setSigningTime(OffsetDateTime dateTime) {
         Element e = createXAdESChild("SigningTime");
-        e.setTextContent(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(dateTime));
+        e.setTextContent(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+                dateTime.withOffsetSameInstant(ZoneOffset.UTC)));
         appendSelf(e);
     }
 
-    public void setSigningCertificate(SigningCertificate sc) {
+    public void setSigningCertificate(SigningCertificateV2 sc) {
         appendSelf(sc);
     }
 
@@ -69,11 +81,11 @@ public class SignedSignatureProperties extends XAdESElementProxy {
     }
 
     /**
-     * Appends a {@code <SignatureProductionPlace>} child.
+     * Appends a {@code <SignatureProductionPlaceV2>} child.
      * At least one of {@code city} or {@code countryName} must be non-null.
      */
     public void setSignatureProductionPlace(String city, String countryName) {
-        Element place = createXAdESChild("SignatureProductionPlace");
+        Element place = createXAdESChild("SignatureProductionPlaceV2");
         if (city != null) {
             Element cityEl = createXAdESChild("City");
             cityEl.setTextContent(city);
