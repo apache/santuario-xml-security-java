@@ -93,7 +93,7 @@
         <clirr.version>2.9</clirr.version>
         <commons.codec.version>1.23.0</commons.codec.version>
         <hamcrest.version>3.0</hamcrest.version>
-        <jaxb.runtime>4.0.9</jaxb.runtime>
+        <jaxb.runtime>4.0.10</jaxb.runtime>
         <jetty11.version>11.0.24</jetty11.version>
         <jetty12.version>12.1.16</jetty12.version>
         <jmh.version>1.37</jmh.version>
