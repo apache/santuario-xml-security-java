@@ -23,6 +23,7 @@ import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Enumeration;
 import java.util.List;
@@ -70,6 +71,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -287,6 +289,91 @@ class SignatureReferenceTest {
             "A nested-Manifest chain deeper than the limit must be rejected, not recurse unbounded");
     }
 
+
+    /**
+     * A nested Manifest referenced by several References is verified once, so References that each
+     * point at the same nested Manifest at every level do not make the verification exponential.
+     */
+    @Test
+    void testNestedManifestFanOut() throws Exception {
+        XMLSignature sig = signManifestFanOut(Manifest.MAXIMUM_MANIFEST_DEPTH, 2);
+        XMLSignature toVerify = new XMLSignature(sig.getElement(), "", true);
+        toVerify.setFollowNestedManifests(true);
+        assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(60),
+            () -> toVerify.checkSignatureValue(FAN_OUT_KEY)));
+
+        // Every level still reports both References and the Manifest they point at
+        List<VerifiedReference> results = toVerify.getSignedInfo().getVerificationResults();
+        for (int level = 0; level < Manifest.MAXIMUM_MANIFEST_DEPTH; level++) {
+            assertEquals(level == 0 ? 1 : 2, results.size());
+            for (VerifiedReference result : results) {
+                assertTrue(result.isValid());
+                assertEquals(results.get(0).getManifestReferences(), result.getManifestReferences());
+            }
+            results = results.get(0).getManifestReferences();
+        }
+        assertEquals(1, results.size());
+        assertTrue(results.get(0).getManifestReferences().isEmpty());
+    }
+
+    /**
+     * An invalid nested Manifest makes the verification fail however many References point at it.
+     */
+    @Test
+    void testNestedManifestFanOutWithInvalidLeaf() throws Exception {
+        XMLSignature sig = signManifestFanOut(5, 2);
+        Element leaf = sig.getElement().getOwnerDocument().getElementById("leaf");
+        leaf.setTextContent("changed");
+
+        XMLSignature toVerify = new XMLSignature(sig.getElement(), "", true);
+        toVerify.setFollowNestedManifests(true);
+        assertFalse(toVerify.checkSignatureValue(FAN_OUT_KEY));
+    }
+
+    private static final javax.crypto.SecretKey FAN_OUT_KEY =
+        new javax.crypto.spec.SecretKeySpec("0123456789abcdef0123456789abcdef".getBytes(), "HmacSHA256");
+
+    /**
+     * Signs a chain of nested Manifests, depth deep, in which each Manifest has fanOut References
+     * to the Manifest below it; the deepest Manifest references a payload element.
+     */
+    private static XMLSignature signManifestFanOut(int depth, int fanOut) throws Exception {
+        Document doc = TestUtils.newDocument();
+        Element root = doc.createElementNS("http://example.org/", "Root");
+        doc.appendChild(root);
+
+        XMLSignature sig = new XMLSignature(doc, "", XMLSignature.ALGO_ID_MAC_HMAC_SHA256);
+        root.appendChild(sig.getElement());
+
+        Element data = doc.createElementNS("http://example.org/", "Data");
+        data.setAttributeNS(null, "Id", "leaf");
+        data.setIdAttributeNS(null, "Id", true);
+        data.setTextContent("payload");
+        root.appendChild(data);
+
+        String targetId = "leaf";
+        for (int i = depth - 1; i >= 0; i--) {
+            Manifest man = new Manifest(doc);
+            String manId = "man" + i;
+            man.setId(manId);
+            boolean leafLevel = "leaf".equals(targetId);
+            for (int j = 0; j < (leafLevel ? 1 : fanOut); j++) {
+                man.addDocument("", "#" + targetId, null, MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA256,
+                    null, leafLevel ? null : Reference.MANIFEST_URI);
+            }
+            ObjectContainer obj = new ObjectContainer(doc);
+            obj.appendChild(man.getElement());
+            sig.appendObject(obj);
+            man.generateDigestValues();
+            man.getElement().setIdAttributeNS(null, "Id", true);
+            targetId = manId;
+        }
+
+        sig.addDocument("#" + targetId, null, MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA256,
+            null, Reference.MANIFEST_URI);
+        sig.sign(FAN_OUT_KEY);
+        return sig;
+    }
 
     private PublicKey getPublicKey(KeyStore keyStore) throws Exception {
         Enumeration<String> aliases = keyStore.aliases();
