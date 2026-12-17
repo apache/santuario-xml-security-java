@@ -249,6 +249,9 @@ public class XmlAttrStack {
     }
 
     private static String removeDotSegments(String path) {
+        // The input buffer is the part of input from pos onwards. It is consumed by moving pos rather
+        // than by taking substrings, and the output buffer is only inspected in place, so that the
+        // work is linear in the length of the path.
         LOG.log(Level.DEBUG, "STEP OUTPUT BUFFER\t\tINPUT BUFFER");
 
         // 1. The input buffer is initialized with the now-appended path
@@ -258,6 +261,7 @@ public class XmlAttrStack {
         while (input.indexOf("//") > -1) {
             input = input.replaceAll("//", "/");
         }
+        int pos = 0;
 
         // Initialize the output buffer with the empty string.
         StringBuilder output = new StringBuilder();
@@ -266,38 +270,39 @@ public class XmlAttrStack {
         // character to the output buffer.
         if (input.charAt(0) == '/') {
             output.append('/');
-            input = input.substring(1);
+            pos = 1;
         }
 
-        printStep("1 ", output.toString(), input);
+        printStep("1 ", output, input, pos);
 
         // While the input buffer is not empty, loop as follows
-        while (input.length() != 0) {
+        while (pos < input.length()) {
             // 2A. If the input buffer begins with a prefix of "./",
             // then remove that prefix from the input buffer
             // else if the input buffer begins with a prefix of "../", then
             // if also the output does not contain the root slash "/" only,
             // then move this prefix to the end of the output buffer else
             // remove that prefix
-            if (input.startsWith("./")) {
-                input = input.substring(2);
-                printStep("2A", output.toString(), input);
-            } else if (input.startsWith("../")) {
-                input = input.substring(3);
-                if (!"/".equals(output.toString())) {
+            if (input.startsWith("./", pos)) {
+                pos += 2;
+                printStep("2A", output, input, pos);
+            } else if (input.startsWith("../", pos)) {
+                pos += 3;
+                if (!isRootOnly(output)) {
                     output.append("../");
                 }
-                printStep("2A", output.toString(), input);
+                printStep("2A", output, input, pos);
                 // 2B. if the input buffer begins with a prefix of "/./" or "/.",
                 // where "." is a complete path segment, then replace that prefix
                 // with "/" in the input buffer; otherwise,
-            } else if (input.startsWith("/./")) {
-                input = input.substring(2);
-                printStep("2B", output.toString(), input);
-            } else if ("/.".equals(input)) {
+            } else if (input.startsWith("/./", pos)) {
+                pos += 2;
+                printStep("2B", output, input, pos);
+            } else if (remainingEquals(input, pos, "/.")) {
                 // FIXME: what is complete path segment?
-                input = input.replaceFirst("/.", "/");
-                printStep("2B", output.toString(), input);
+                input = "/";
+                pos = 0;
+                printStep("2B", output, input, pos);
                 // 2C. if the input buffer begins with a prefix of "/../" or "/..",
                 // where ".." is a complete path segment, then replace that prefix
                 // with "/" in the input buffer and if also the output buffer is
@@ -308,84 +313,58 @@ public class XmlAttrStack {
                 // output buffer and if hereby the first character in the output
                 // buffer was removed and it was not the root slash then delete a
                 // leading slash from the input buffer; otherwise,
-            } else if (input.startsWith("/../")) {
-                input = input.substring(3);
-                if (output.length() == 0) {
-                    output.append('/');
-                } else if (output.toString().endsWith("../")) {
-                    output.append("..");
-                } else if (output.toString().endsWith("..")) {
-                    output.append("/..");
-                } else {
-                    int index = output.lastIndexOf("/");
-                    if (index == -1) {
-                        output = new StringBuilder();
-                        if (input.charAt(0) == '/') {
-                            input = input.substring(1);
-                        }
-                    } else {
-                        output = output.delete(index, output.length());
-                    }
-                }
-                printStep("2C", output.toString(), input);
-            } else if ("/..".equals(input)) {
+            } else if (input.startsWith("/../", pos) || remainingEquals(input, pos, "/..")) {
                 // FIXME: what is complete path segment?
-                input = input.replaceFirst("/..", "/");
+                if (input.startsWith("/../", pos)) {
+                    pos += 3;
+                } else {
+                    input = "/";
+                    pos = 0;
+                }
                 if (output.length() == 0) {
                     output.append('/');
-                } else if (output.toString().endsWith("../")) {
+                } else if (endsWith(output, "../")) {
                     output.append("..");
-                } else if (output.toString().endsWith("..")) {
+                } else if (endsWith(output, "..")) {
                     output.append("/..");
                 } else {
                     int index = output.lastIndexOf("/");
                     if (index == -1) {
-                        output = new StringBuilder();
-                        if (input.charAt(0) == '/') {
-                            input = input.substring(1);
+                        output.setLength(0);
+                        if (input.charAt(pos) == '/') {
+                            pos++;
                         }
                     } else {
-                        output = output.delete(index, output.length());
+                        output.setLength(index);
                     }
                 }
-                printStep("2C", output.toString(), input);
+                printStep("2C", output, input, pos);
                 // 2D. if the input buffer consists only of ".", then remove
                 // that from the input buffer else if the input buffer consists
                 // only of ".." and if the output buffer does not contain only
                 // the root slash "/", then move the ".." to the output buffer
                 // else delete it.; otherwise,
-            } else if (".".equals(input)) {
-                input = "";
-                printStep("2D", output.toString(), input);
-            } else if ("..".equals(input)) {
-                if (!"/".equals(output.toString())) {
+            } else if (remainingEquals(input, pos, ".")) {
+                pos = input.length();
+                printStep("2D", output, input, pos);
+            } else if (remainingEquals(input, pos, "..")) {
+                if (!isRootOnly(output)) {
                     output.append("..");
                 }
-                input = "";
-                printStep("2D", output.toString(), input);
+                pos = input.length();
+                printStep("2D", output, input, pos);
                 // 2E. move the first path segment (if any) in the input buffer
                 // to the end of the output buffer, including the initial "/"
                 // character (if any) and any subsequent characters up to, but not
                 // including, the next "/" character or the end of the input buffer.
             } else {
-                int end = -1;
-                int begin = input.indexOf('/');
-                if (begin == 0) {
-                    end = input.indexOf('/', 1);
-                } else {
-                    end = begin;
-                    begin = 0;
-                }
-                String segment;
+                int end = input.indexOf('/', input.charAt(pos) == '/' ? pos + 1 : pos);
                 if (end == -1) {
-                    segment = input.substring(begin);
-                    input = "";
-                } else {
-                    segment = input.substring(begin, end);
-                    input = input.substring(end);
+                    end = input.length();
                 }
-                output.append(segment);
-                printStep("2E", output.toString(), input);
+                output.append(input, pos, end);
+                pos = end;
+                printStep("2E", output, input, pos);
             }
         }
 
@@ -393,21 +372,34 @@ public class XmlAttrStack {
         // "..", where ".." is a complete path segment not followed by a slash
         // then append a slash "/". The output buffer is returned as the result
         // of remove_dot_segments
-        if (output.toString().endsWith("..")) {
+        if (endsWith(output, "..")) {
             output.append('/');
-            printStep("3 ", output.toString(), input);
+            printStep("3 ", output, input, pos);
         }
 
         return output.toString();
     }
 
-    private static void printStep(String step, String output, String input) {
+    private static boolean isRootOnly(StringBuilder output) {
+        return output.length() == 1 && output.charAt(0) == '/';
+    }
+
+    private static boolean endsWith(StringBuilder output, String suffix) {
+        int start = output.length() - suffix.length();
+        return start >= 0 && output.indexOf(suffix, start) == start;
+    }
+
+    private static boolean remainingEquals(String input, int pos, String value) {
+        return input.length() - pos == value.length() && input.startsWith(value, pos);
+    }
+
+    private static void printStep(String step, StringBuilder output, String input, int pos) {
         if (LOG.isLoggable(Level.DEBUG)) {
             LOG.log(Level.DEBUG, " " + step + ":   " + output);
             if (output.length() == 0) {
-                LOG.log(Level.DEBUG, "\t\t\t\t" + input);
+                LOG.log(Level.DEBUG, "\t\t\t\t" + input.substring(pos));
             } else {
-                LOG.log(Level.DEBUG, "\t\t\t" + input);
+                LOG.log(Level.DEBUG, "\t\t\t" + input.substring(pos));
             }
         }
     }
