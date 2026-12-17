@@ -29,6 +29,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.xml.security.utils.Constants;
 import org.w3c.dom.Attr;
 
 /**
@@ -118,7 +119,7 @@ public class XmlAttrStack {
                 Iterator<Attr> it = e.nodes.iterator();
                 while (it.hasNext() && successiveOmitted) {
                     Attr n = it.next();
-                    if ("base".equals(n.getLocalName()) && !e.rendered) {
+                    if (isXmlBase(n) && !e.rendered) {
                         baseAttrs.add(n);
                     } else if (!loa.containsKey(n.getName())) {
                         loa.put(n.getName(), n);
@@ -129,7 +130,7 @@ public class XmlAttrStack {
                 String base = null;
                 Attr baseAttr = null;
                 for (Attr n : col) {
-                    if ("base".equals(n.getLocalName())) {
+                    if (isXmlBase(n)) {
                         base = n.getValue();
                         baseAttr = n;
                         break;
@@ -148,8 +149,12 @@ public class XmlAttrStack {
                     }
                 }
                 if (base != null && base.length() != 0) {
-                    baseAttr.setValue(base);
-                    col.add(baseAttr);
+                    // Output the joined value on a copy: the attribute belongs to the
+                    // document being canonicalized, which must not be changed
+                    Attr joinedBaseAttr = (Attr) baseAttr.cloneNode(false);
+                    joinedBaseAttr.setValue(base);
+                    col.remove(baseAttr);
+                    col.add(joinedBaseAttr);
                 }
             }
         } else {
@@ -165,6 +170,11 @@ public class XmlAttrStack {
 
         cur.rendered = true;
         col.addAll(loa.values());
+    }
+
+    private static boolean isXmlBase(Attr attr) {
+        return "base".equals(attr.getLocalName())
+            && Constants.XML_LANG_SPACE_SpecNS.equals(attr.getNamespaceURI());
     }
 
     public static String joinURI(String baseURI, String relativeURI) throws URISyntaxException {

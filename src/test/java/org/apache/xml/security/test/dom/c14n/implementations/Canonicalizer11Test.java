@@ -19,11 +19,13 @@
 package org.apache.xml.security.test.dom.c14n.implementations;
 
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -290,4 +292,58 @@ class Canonicalizer11Test {
         return result;
     }
 
+
+    /**
+     * An attribute named base that is not xml:base is output as it is, and xml:base is inherited
+     * from the omitted ancestor.
+     */
+    @Test
+    void testNonXmlBaseAttributeIsNotTreatedAsXmlBase() throws Exception {
+        assertSubtreeOfC(
+            "<a xml:base='http://example.org/x/'><b><c base='plain' foo:base='other' xmlns:foo='urn:foo'/></b></a>",
+            "<c xmlns:foo=\"urn:foo\" base=\"plain\" xml:base=\"http://example.org/x/\" foo:base=\"other\"></c>");
+    }
+
+    /**
+     * A namespace declaration for the prefix base is not treated as xml:base.
+     */
+    @Test
+    void testBasePrefixDeclarationIsNotTreatedAsXmlBase() throws Exception {
+        assertSubtreeOfC(
+            "<a xml:base='http://example.org/x/'><b><c xmlns:base='urn:base' base:z='1'/></b></a>",
+            "<c xmlns:base=\"urn:base\" xml:base=\"http://example.org/x/\" base:z=\"1\"></c>");
+    }
+
+    /**
+     * Joining xml:base values does not change the document being canonicalized.
+     */
+    @Test
+    void testXmlBaseJoinDoesNotChangeDocument() throws Exception {
+        assertSubtreeOfC(
+            "<a xml:base='http://example.org/x/'><b><c xml:base='z/'/></b></a>",
+            "<c xml:base=\"http://example.org/x/z/\"></c>");
+    }
+
+    /**
+     * Canonicalizes the subtree of the element c twice, checks the output both times and that the
+     * document was not changed.
+     */
+    private static void assertSubtreeOfC(String input, String expected) throws Exception {
+        Document doc = XMLUtils.read(new ByteArrayInputStream(
+            input.getBytes(StandardCharsets.UTF_8)), false);
+        String before = serialize(doc);
+        for (int i = 0; i < 2; i++) {
+            Canonicalizer c14n = Canonicalizer.getInstance(Canonicalizer.ALGO_ID_C14N11_OMIT_COMMENTS);
+            ByteArrayOutputStream os = new ByteArrayOutputStream();
+            c14n.canonicalizeSubtree(doc.getElementsByTagName("c").item(0), os);
+            assertEquals(expected, os.toString(StandardCharsets.UTF_8));
+        }
+        assertEquals(before, serialize(doc));
+    }
+
+    private static String serialize(Document doc) throws Exception {
+        ByteArrayOutputStream os = new ByteArrayOutputStream();
+        XMLUtils.outputDOM(doc, os);
+        return os.toString(StandardCharsets.UTF_8);
+    }
 }
