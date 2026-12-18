@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class SignatureProcessorTest {
+class SignatureProcessorsTest {
 
     private static KeyPair rsaKeyPair;
 
@@ -178,6 +178,88 @@ class SignatureProcessorTest {
                 "XMLSignatureException from a pre-processor must propagate out of sign()");
 
         assertEquals("pre-processor failure", thrown.getMessage());
+    }
+
+    /** Implements both interfaces, as a processor for XAdES-T would. */
+    private static final class Recorder implements SignaturePreProcessor, SignaturePostProcessor {
+        private final String name;
+        private final List<String> invocations;
+
+        Recorder(String name, List<String> invocations) {
+            this.name = name;
+            this.invocations = invocations;
+        }
+
+        @Override
+        public void beforeSigning(XMLSignature signature) {
+            invocations.add(name + "-beforeSigning");
+        }
+
+        @Override
+        public void afterSigning(XMLSignature signature) {
+            invocations.add(name + "-afterSigning");
+        }
+
+            @Override
+            public void beforeDigest(XMLSignature signature) {
+                boolean digested = !signature.getElement().getElementsByTagNameNS(
+                        Constants.SignatureSpecNS, Constants._TAG_DIGESTVALUE).item(0).getTextContent().isEmpty();
+                invocations.add(name + (digested ? "-afterDigest" : "-beforeDigest"));
+        }
+    }
+
+    private XMLSignature newSignatureWithReference() throws Exception {
+        Document doc = TestUtils.newDocument();
+        Element root = doc.createElementNS("http://example.org/", "root");
+        doc.appendChild(root);
+        XMLSignature sig = newSignature(doc);
+        root.appendChild(sig.getElement());
+        Transforms transforms = new Transforms(doc);
+        transforms.addTransform(Transforms.TRANSFORM_ENVELOPED_SIGNATURE);
+        sig.addDocument("", transforms, MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA256);
+        return sig;
+    }
+
+    @Test
+    void beforeDigestIsInvokedAfterAllPreProcessors() throws Exception {
+        XMLSignature sig = newSignatureWithReference();
+        List<String> invocations = new ArrayList<>();
+        Recorder both = new Recorder("both", invocations);
+        sig.addPreProcessor(new Recorder("pre", invocations));
+        sig.addPreProcessor(signature -> invocations.add("lambda"));
+        sig.addPreProcessor(both);
+        sig.addPostProcessor(both);
+
+        sig.sign(rsaKeyPair.getPrivate());
+
+        assertEquals(List.of("pre-beforeSigning", "lambda", "both-beforeSigning", "pre-beforeDigest",
+                "both-beforeDigest", "both-afterSigning"), invocations);
+        assertTrue(sig.checkSignatureValue(rsaKeyPair.getPublic()));
+    }
+
+    @Test
+    void beforeDigestExceptionAbortsSigning() throws Exception {
+        XMLSignature sig = newSignatureWithReference();
+        List<String> postInvocations = new ArrayList<>();
+        sig.addPreProcessor(new SignaturePreProcessor() {
+            @Override
+            public void beforeSigning(XMLSignature signature) {
+                // nothing to add
+            }
+
+            @Override
+            public void beforeDigest(XMLSignature signature) throws XMLSignatureException {
+                throw new SignatureExtensionException("check failure");
+            }
+        });
+        sig.addPostProcessor(new Recorder("post", postInvocations));
+
+        XMLSignatureException thrown = assertThrows(XMLSignatureException.class,
+                () -> sig.sign(rsaKeyPair.getPrivate()));
+
+        assertEquals("check failure", thrown.getMessage());
+        assertEquals(0, sig.getSignatureValue().length, "Nothing must be signed");
+        assertEquals(List.of(), postInvocations);
     }
 
     @Test

@@ -22,7 +22,7 @@ import org.apache.xml.security.algorithms.MessageDigestAlgorithm;
 import org.apache.xml.security.encryption.XMLCipher;
 import org.apache.xml.security.exceptions.XMLSecurityException;
 import org.apache.xml.security.extension.SignatureExtensionException;
-import org.apache.xml.security.extension.SignatureProcessor;
+import org.apache.xml.security.extension.SignaturePreProcessor;
 import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.keys.content.X509Data;
 import org.apache.xml.security.signature.ObjectContainer;
@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
@@ -79,14 +80,19 @@ import java.util.regex.Pattern;
  * sig.addPreProcessor(xades);
  * }</pre>
  *
- * <p>Register this processor <b>last</b>: a {@code DataObjectFormat} is written for each
- * {@code ds:Reference} that exists when it runs, so references added later would not have one.
+ * <p>Register this processor after all pre-processors that add a {@code ds:Reference}, preferably
+ * <b>last</b>: a {@code DataObjectFormat} is written for each {@code ds:Reference} that exists when it
+ * runs. If a later pre-processor adds a reference to a data object, signing fails with a
+ * {@link SignatureExtensionException} before anything is digested or signed. The qualifying properties
+ * are already in the document then, so start again with a new signature.
  *
  * <p>Signing fails with a {@link SignatureExtensionException}, before anything is changed, if:
  * <ul>
  *   <li>the signature has no {@code ds:Reference} to a data object;</li>
  *   <li>the signature already has qualifying properties, for example because it is signed again;</li>
  *   <li>no MIME type is configured for a reference. It is a signed statement, so it is not guessed;</li>
+ *   <li>a MIME type is configured for a URI that no reference to a data object has, for example because
+ *       of a typing error;</li>
  *   <li>a reference points to a {@code ds:Object} with a different {@code MimeType};</li>
  *   <li>{@code ds:KeyInfo} has {@code ds:X509Data}, but not with the signing certificate;</li>
  *   <li>the signature was parsed from XML without a {@code ds:KeyInfo}, so the certificate cannot be
@@ -97,7 +103,7 @@ import java.util.regex.Pattern;
  * @see <a href="https://www.etsi.org/deliver/etsi_en/319100_319199/31913201/01.03.01_60/en_31913201v010301p.pdf">
  *      ETSI EN 319 132-1 (XAdES)</a>
  */
-public final class XAdESSignatureProcessor implements SignatureProcessor {
+public final class XAdESSignatureProcessor implements SignaturePreProcessor {
 
     private static final String ID_PREFIX_SIG = "sig-";
     private static final String ID_PREFIX_SIG_VAL = "sig-val-";
@@ -138,7 +144,7 @@ public final class XAdESSignatureProcessor implements SignatureProcessor {
     }
 
     @Override
-    public void processSignature(XMLSignature signature) throws XMLSignatureException {
+    public void beforeSigning(XMLSignature signature) throws XMLSignatureException {
         Document doc = signature.getElement().getOwnerDocument();
 
         // First everything that can fail, so that a refused signature is left unchanged
@@ -176,6 +182,93 @@ public final class XAdESSignatureProcessor implements SignatureProcessor {
                 XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES);
     }
 
+    /**
+     * Checks that the properties still describe the signature after the later pre-processors have run.
+     * This finds processors in the wrong order; it is not a protection against malicious ones.
+     */
+    @Override
+    public void beforeDigest(XMLSignature signature) throws XMLSignatureException {
+        // Read from the DOM, which is what gets signed: SignedInfo caches its references. Nothing is kept
+        // in this processor, as it may be used for other signatures at the same time.
+        List<Element> references = Arrays.asList(XMLUtils.selectDsNodes(
+                signature.getSignedInfo().getElement().getFirstChild(), Constants._TAG_REFERENCE));
+        Element signedProperties = findSignedProperties(signature);
+        checkSignedPropertiesReference(references, signedProperties);
+
+        Map<String, Integer> referenceIds = new HashMap<>();
+        for (Element reference : references) {
+            referenceIds.merge("#" + reference.getAttributeNS(null, Constants._ATT_ID), 1, Integer::sum);
+        }
+        Map<String, Integer> formats = countDataObjectFormats(signedProperties);
+        for (Element reference : references) {
+            String type = reference.getAttributeNS(null, Constants._ATT_TYPE);
+            if (XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES.equals(type)
+                    || XAdESConstants.REFERENCE_TYPE_COUNTERSIGNED_SIGNATURE.equals(type)) {
+                continue;
+            }
+            String uri = reference.getAttributeNS(null, Constants._ATT_URI);
+            String id = reference.getAttributeNS(null, Constants._ATT_ID);
+            int count = isBlank(id) ? 0 : formats.getOrDefault("#" + id, 0);
+            if (count == 0) {
+                throw new SignatureExtensionException("The ds:Reference with URI '" + uri
+                        + "' has no DataObjectFormat. It was added or changed after the XAdESSignatureProcessor"
+                        + " had run: register that processor last");
+            }
+            if (count > 1 || referenceIds.get("#" + id) > 1) {
+                throw new SignatureExtensionException("The Id '" + id + "' of the ds:Reference with URI '" + uri
+                        + "' is not unique, or has more than one DataObjectFormat. The signature was changed after"
+                        + " the XAdESSignatureProcessor had run: register that processor last");
+            }
+        }
+    }
+
+    private static Element findSignedProperties(XMLSignature signature) throws XMLSignatureException {
+        List<Element> result = new ArrayList<>();
+        for (Element qualifyingProperties
+                : XAdESUtils.findInObjects(signature, XAdESConstants.TAG_QUALIFYING_PROPERTIES)) {
+            result.addAll(Arrays.asList(XMLUtils.selectNodes(qualifyingProperties.getFirstChild(),
+                    XAdESConstants.XADES_V132_NS, XAdESConstants.TAG_SIGNED_PROPERTIES)));
+        }
+        if (result.size() != 1) {
+            throw new SignatureExtensionException("The signature must have one SignedProperties, but has "
+                    + result.size() + " after all pre-processors have run");
+        }
+        return result.get(0);
+    }
+
+    private static void checkSignedPropertiesReference(List<Element> references, Element signedProperties)
+            throws XMLSignatureException {
+        int count = 0;
+        for (Element reference : references) {
+            if (XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES.equals(
+                    reference.getAttributeNS(null, Constants._ATT_TYPE))) {
+                count++;
+                String uri = reference.getAttributeNS(null, Constants._ATT_URI);
+                if (!XAdESUtils.isReferenceToId(uri, signedProperties.getAttributeNS(null, Constants._ATT_ID))) {
+                    throw new SignatureExtensionException("The SignedProperties reference with URI '" + uri
+                            + "' does not point to the SignedProperties of this signature");
+                }
+            }
+        }
+        if (count != 1) {
+            throw new SignatureExtensionException("The signature must have one SignedProperties reference, but has "
+                    + count + " after all pre-processors have run");
+        }
+    }
+
+    /** Returns the number of {@code DataObjectFormat} elements for each {@code ObjectReference}. */
+    private static Map<String, Integer> countDataObjectFormats(Element signedProperties) {
+        Map<String, Integer> result = new HashMap<>();
+        for (Element properties : XMLUtils.selectNodes(signedProperties.getFirstChild(),
+                XAdESConstants.XADES_V132_NS, XAdESConstants.TAG_SIGNED_DATA_OBJECT_PROPERTIES)) {
+            for (Element format : XMLUtils.selectNodes(properties.getFirstChild(),
+                    XAdESConstants.XADES_V132_NS, XAdESConstants.TAG_DATA_OBJECT_FORMAT)) {
+                result.merge(format.getAttributeNS(null, "ObjectReference"), 1, Integer::sum);
+            }
+        }
+        return result;
+    }
+
     private static void checkNoQualifyingProperties(XMLSignature signature) throws XMLSignatureException {
         for (Element object : findObjects(signature)) {
             for (String name : List.of(XAdESConstants.TAG_QUALIFYING_PROPERTIES,
@@ -208,6 +301,7 @@ public final class XAdESSignatureProcessor implements SignatureProcessor {
         }
         List<DataObject> result = new ArrayList<>();
         Set<String> referenceIds = new HashSet<>();
+        Set<String> unusedUris = new TreeSet<>(mimeTypes.keySet());
         for (int i = 0; i < signedInfo.getLength(); i++) {
             Reference reference = getReference(signedInfo, i);
             String id = reference.getId();
@@ -219,7 +313,15 @@ public final class XAdESSignatureProcessor implements SignatureProcessor {
             }
             if (!XAdESConstants.REFERENCE_TYPE_COUNTERSIGNED_SIGNATURE.equals(reference.getType())) {
                 result.add(createDataObject(signature, reference));
+                if (reference.getURI() != null) {
+                    unusedUris.remove(reference.getURI());
+                }
             }
+        }
+        if (!unusedUris.isEmpty()) {
+            throw new SignatureExtensionException("withMimeType is used for URIs that no ds:Reference to a data"
+                    + " object has: " + unusedUris + ". Correct the URIs, or register this processor after the"
+                    + " ones that add the references");
         }
         return result;
     }
@@ -438,8 +540,11 @@ public final class XAdESSignatureProcessor implements SignatureProcessor {
 
         /**
          * MIME type of the data object signed by the {@code ds:Reference} with the given URI. It is
-         * written to the {@code DataObjectFormat} of that reference. A URI that does not occur in the
-         * signature is ignored.
+         * written to the {@code DataObjectFormat} of that reference.
+         *
+         * <p>Signing fails if no reference to a data object has exactly this URI. This includes a URI that
+         * only a reference to a countersigned signature has, as no {@code DataObjectFormat} is written for
+         * that. So use a processor only for signatures that have all the configured URIs.
          *
          * @param referenceUri value of {@code ds:Reference/@URI}, such as {@code "#invoice"}, or
          *                     {@code ""} for the whole document

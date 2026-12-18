@@ -23,6 +23,7 @@ import org.apache.xml.security.algorithms.MessageDigestAlgorithm;
 import org.apache.xml.security.c14n.Canonicalizer;
 import org.apache.xml.security.encryption.XMLCipher;
 import org.apache.xml.security.extension.SignatureExtensionException;
+import org.apache.xml.security.extension.SignaturePreProcessor;
 import org.apache.xml.security.signature.ObjectContainer;
 import org.apache.xml.security.signature.Reference;
 import org.apache.xml.security.signature.XMLSignature;
@@ -279,6 +280,29 @@ class XAdESSignatureProcessorTest {
     }
 
     @Test
+    void refusesMimeTypeForUnusedUri() throws Exception {
+        // The default MIME type must not hide a typing error
+        XMLSignature sig = newSignature();
+        addObject(sig, "invoice", "application/pdf", null);
+        sig.addDocument("#invoice", null, XMLCipher.SHA256);
+        assertRefused(sig, XAdESSignatureProcessor.builder(cert).withDefaultMimeType("application/pdf")
+                .withMimeType("", "text/xml").withMimeType("#invioce", "application/pdf"),
+                "no ds:Reference to a data object has: [#invioce]");
+
+        // All of them are reported
+        assertRefused(newSignature(), builder().withMimeType("#b", "text/xml").withMimeType("", "text/xml")
+                .withMimeType("#a", "text/xml"), "has: [#a, #b]");
+    }
+
+    @Test
+    void refusesMimeTypeForCountersignedSignature() throws Exception {
+        XMLSignature sig = newSignature();
+        sig.addDocument("#value", null, XMLCipher.SHA256, "counter",
+                XAdESConstants.REFERENCE_TYPE_COUNTERSIGNED_SIGNATURE);
+        assertRefused(sig, builder().withMimeType("#value", "text/xml"), "has: [#value]");
+    }
+
+    @Test
     void refusesMimeTypeThatDiffersFromObject() throws Exception {
         XMLSignature sig = newSignature();
         addObject(sig, "object", "image/png", null);
@@ -308,6 +332,111 @@ class XAdESSignatureProcessorTest {
         assertRefused(sig, builder(), "More than one ds:Reference has the Id 'same'");
     }
 
+    @Test
+    void refusesReferenceAddedLater() throws Exception {
+        assertLaterChangeRefused(sig -> sig.addDocument("#late", null, XMLCipher.SHA256, "late-id", null),
+                "The ds:Reference with URI '#late' has no DataObjectFormat");
+        assertLaterChangeRefused(sig -> sig.addDocument("#late", null, XMLCipher.SHA256),
+                "The ds:Reference with URI '#late' has no DataObjectFormat");
+    }
+
+    @Test
+    void refusesLaterReferenceThatReusesAnId() throws Exception {
+        assertLaterChangeRefused(
+                sig -> sig.addDocument("#late", null, XMLCipher.SHA256, sig.getSignedInfo().item(0).getId(), null),
+                "is not unique");
+    }
+
+    @Test
+    void refusesLaterReferenceWithFormatInNestedProperties() throws Exception {
+        assertLaterChangeRefused(sig -> {
+            addNestedProperties(sig, "late-id");
+            sig.addDocument("#late", null, XMLCipher.SHA256, "late-id", null);
+        }, "The ds:Reference with URI '#late' has no DataObjectFormat");
+    }
+
+    @Test
+    void refusesLaterChangeOfSignedPropertiesReference() throws Exception {
+        // Only removed from the DOM: SignedInfo still returns it
+        assertLaterChangeRefused(sig -> {
+            Element reference = sig.getSignedInfo().item(1).getElement();
+            reference.getParentNode().removeChild(reference);
+        }, "must have one SignedProperties reference, but has 0");
+        assertLaterChangeRefused(sig -> sig.addDocument(sig.getSignedInfo().item(1).getURI(), null,
+                XMLCipher.SHA256, null, XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES),
+                "must have one SignedProperties reference, but has 2");
+        assertLaterChangeRefused(sig -> sig.getSignedInfo().item(1).getElement()
+                .setAttributeNS(null, "URI", "#other"), "does not point to the SignedProperties");
+    }
+
+    @Test
+    void refusesLaterChangeOfSignedProperties() throws Exception {
+        assertLaterChangeRefused(sig -> sig.getElement().removeChild(sig.getObjectItem(0).getElement()),
+                "must have one SignedProperties, but has 0");
+        assertLaterChangeRefused(sig -> sig.getElement().appendChild(
+                sig.getObjectItem(0).getElement().cloneNode(true)), "must have one SignedProperties, but has 2");
+    }
+
+    @Test
+    void acceptsLaterProcessorsThatAddNoDataReference() throws Exception {
+        XMLSignature sig = newSignature();
+        sig.addPreProcessor(builder().build());
+        sig.addPreProcessor(signature -> { /* such as logging */ });
+        sig.addPreProcessor(change(signature -> addNestedProperties(signature, "nested")));
+        sig.addPreProcessor(change(signature -> {
+            addObject(signature, "value", "text/plain", null);
+            signature.addDocument("#value", null, XMLCipher.SHA256, "counter",
+                    XAdESConstants.REFERENCE_TYPE_COUNTERSIGNED_SIGNATURE);
+        }));
+        sig.sign(keyPair.getPrivate());
+
+        assertValid(sig.getElement());
+    }
+
+    @FunctionalInterface
+    private interface Change {
+        void apply(XMLSignature signature) throws Exception;
+    }
+
+    private static SignaturePreProcessor change(Change change) {
+        return signature -> {
+            try {
+                change.apply(signature);
+            } catch (Exception e) {
+                throw new SignatureExtensionException("Test setup failed", e);
+            }
+        };
+    }
+
+    /** Asserts that signing fails, without a signature value, if a later pre-processor makes this change. */
+    private static void assertLaterChangeRefused(Change change, String message) throws Exception {
+        XMLSignature sig = newSignature();
+        sig.addPreProcessor(builder().build());
+        sig.addPreProcessor(change(change));
+
+        SignatureExtensionException e = assertThrows(SignatureExtensionException.class,
+                () -> sig.sign(keyPair.getPrivate()));
+
+        assertTrue(e.getMessage().contains(message), e.getMessage());
+        assertEquals(0, sig.getSignatureValue().length);
+    }
+
+    /** Adds properties that are not a direct child of a {@code ds:Object}, such as of another signature. */
+    private static void addNestedProperties(XMLSignature sig, String referenceId) throws Exception {
+        Document doc = sig.getElement().getOwnerDocument();
+        SignedDataObjectProperties dataObjectProperties = new SignedDataObjectProperties(doc);
+        dataObjectProperties.addDataObjectFormat(new DataObjectFormat(doc, referenceId, "text/xml", null));
+        SignedProperties signedProperties = new SignedProperties(doc, "nested-properties");
+        signedProperties.setSignedDataObjectProperties(dataObjectProperties);
+        QualifyingProperties qualifyingProperties = new QualifyingProperties(doc, "#nested-signature");
+        qualifyingProperties.setSignedProperties(signedProperties);
+        Element wrapper = doc.createElementNS("urn:test", "t:Wrapper");
+        wrapper.appendChild(qualifyingProperties.getElement());
+        ObjectContainer object = new ObjectContainer(doc);
+        object.appendChild(wrapper);
+        sig.appendObject(object);
+    }
+
     /** Asserts that the processor throws and leaves the document as it was. */
     private static void assertRefused(XMLSignature sig, XAdESSignatureProcessor.Builder builder, String message)
             throws Exception {
@@ -315,7 +444,7 @@ class XAdESSignatureProcessorTest {
         String before = new String(serialize(root), StandardCharsets.UTF_8);
 
         SignatureExtensionException e = assertThrows(SignatureExtensionException.class,
-                () -> builder.build().processSignature(sig));
+                () -> builder.build().beforeSigning(sig));
 
         assertTrue(e.getMessage().contains(message), e.getMessage());
         assertEquals(before, new String(serialize(root), StandardCharsets.UTF_8));

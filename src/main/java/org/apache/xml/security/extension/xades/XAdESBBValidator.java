@@ -112,14 +112,19 @@ import java.util.Set;
  *
  * <p><b>Id handling</b></p>
  * <p>The {@code SignedProperties} reference can only be resolved if the {@code Id} of that element is
- * registered as an XML ID. {@link XMLSignature} does this when it parses the signature, so callers do not
- * need to, and {@code validate()} and {@link XMLSignature#checkSignatureValue} can be called in any order.
- * The validator does not change Id registrations.
+ * registered as an XML ID. {@link XMLSignature} does not know XAdES and does not do this. The validator
+ * does, once it has found that the element is the only {@code SignedProperties} of the signature and that
+ * the reference names its {@code Id}. This is done before the digest is verified, which needs the
+ * {@code Id}. It remains registered, so {@link XMLSignature#checkSignatureValue} works after
+ * {@code validate()}. That is also the case if the result is invalid; if the digest does not match, core
+ * verification fails too.
  * <ul>
+ *   <li>To call {@code checkSignatureValue} first, or without the validator, call
+ *       {@link XAdESUtils#registerSignedPropertiesId(XMLSignature)} before it.</li>
  *   <li>If the {@code Id} is already registered for another element, that registration is kept and the
  *       result is invalid.</li>
  *   <li>Callers remain responsible for the Ids of <b>their own</b> signed elements. Register these
- *       before creating the {@code XMLSignature}, one specific element at a time; never register every
+ *       before calling {@code validate()}, one specific element at a time; never register every
  *       Id-like attribute of an untrusted document, as that enables signature wrapping.</li>
  * </ul>
  *
@@ -327,12 +332,13 @@ public final class XAdESBBValidator {
 
         List<Reference> spRefs = findSignedPropertiesReferences(references);
 
-        if (!findInObjects(signature, XAdESConstants.TAG_QUALIFYING_PROPERTIES_REFERENCE).isEmpty()) {
+        if (!XAdESUtils.findInObjects(signature, XAdESConstants.TAG_QUALIFYING_PROPERTIES_REFERENCE).isEmpty()) {
             violations.add("xades132:QualifyingPropertiesReference is not allowed");
             return new XAdESValidationResult(true, violations);
         }
 
-        List<Element> qualifyingPropsList = findInObjects(signature, XAdESConstants.TAG_QUALIFYING_PROPERTIES);
+        List<Element> qualifyingPropsList =
+                XAdESUtils.findInObjects(signature, XAdESConstants.TAG_QUALIFYING_PROPERTIES);
         if (qualifyingPropsList.isEmpty()) {
             if (spRefs.isEmpty()) {
                 return XAdESValidationResult.notPresent();
@@ -354,13 +360,14 @@ public final class XAdESBBValidator {
             return new XAdESValidationResult(true, violations);
         }
 
-        // XMLSignature does not take over an Id that another element owns
+        // Never take over an Id that another element owns, such as the caller's signed element
         String id = signedProps.getAttributeNS(null, ID_ATTRIBUTE);
         Element idOwner = signedProps.getOwnerDocument().getElementById(id);
         if (idOwner != null && idOwner != signedProps) {
             violations.add("SignedProperties Id '" + sanitize(id) + "' is already registered for another element");
             return new XAdESValidationResult(true, violations);
         }
+        signedProps.setIdAttributeNS(null, ID_ATTRIBUTE, true);
 
         List<String> warnings = new ArrayList<>();
         // Unbound properties are attacker-controlled: do not validate their content
@@ -377,22 +384,6 @@ public final class XAdESBBValidator {
             }
         }
         return new XAdESValidationResult(true, violations, warnings);
-    }
-
-    /**
-     * Returns all XAdES v1.3.2 elements with the given name that are direct children of a
-     * {@code ds:Object} that is a direct child of the signature element. Elements nested
-     * deeper (e.g. inside a counter-signature or a {@code ds:Manifest}) belong to other
-     * structures and are ignored.
-     */
-    private static List<Element> findInObjects(XMLSignature signature, String localName) {
-        List<Element> result = new ArrayList<>();
-        for (Element object : XMLUtils.selectDsNodes(signature.getElement().getFirstChild(),
-                Constants._TAG_OBJECT)) {
-            result.addAll(Arrays.asList(XMLUtils.selectNodes(object.getFirstChild(),
-                    XAdESConstants.XADES_V132_NS, localName)));
-        }
-        return result;
     }
 
     private static List<Reference> getReferences(SignedInfo signedInfo) throws XMLSecurityException {

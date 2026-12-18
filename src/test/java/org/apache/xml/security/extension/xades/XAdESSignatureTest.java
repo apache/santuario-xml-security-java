@@ -25,6 +25,7 @@ import org.apache.xml.security.algorithms.SignatureAlgorithm;
 import org.apache.xml.security.c14n.Canonicalizer;
 import org.apache.xml.security.encryption.XMLCipher;
 import org.apache.xml.security.keys.KeyInfo;
+import org.apache.xml.security.signature.MissingResourceFailureException;
 import org.apache.xml.security.signature.ObjectContainer;
 import org.apache.xml.security.signature.XMLSignature;
 import org.apache.xml.security.test.dom.DSNamespaceContext;
@@ -314,6 +315,7 @@ class XAdESSignatureTest {
         sigEl.insertBefore(forgedObject, realQp.getParentNode());
 
         XMLSignature sig = new XMLSignature(sigEl, "");
+        XAdESUtils.registerSignedPropertiesId(sig);
         assertTrue(sig.checkSignatureValue(cert), "Core verification is unaffected by the unsigned ds:Object");
 
         XAdESValidationResult result = new XAdESBBValidator().validate(sig, cert);
@@ -372,13 +374,15 @@ class XAdESSignatureTest {
 
         Document doc = parseDocument(signed);
         Element sigEl = findSignatureElement(doc, newXPath());
-        assertTrue(new XMLSignature(sigEl, "", secureValidation).checkSignatureValue(cert));
+        XMLSignature unregistered = new XMLSignature(sigEl, "", secureValidation);
+        assertThrows(MissingResourceFailureException.class, () -> unregistered.checkSignatureValue(cert));
+        assertTrue(parseAndRegister(sigEl, secureValidation).checkSignatureValue(cert));
 
         doc = parseDocument(signed);
         ((Element) newXPath().evaluate("//xades132:SigningTime", doc, XPathConstants.NODE))
                 .setTextContent("1970-01-01T00:00:00Z");
         sigEl = findSignatureElement(doc, newXPath());
-        assertFalse(new XMLSignature(sigEl, "", secureValidation).checkSignatureValue(cert),
+        assertFalse(parseAndRegister(sigEl, secureValidation).checkSignatureValue(cert),
                 "SignedProperties must be covered by core verification");
     }
 
@@ -390,6 +394,7 @@ class XAdESSignatureTest {
         XMLSignature sig = new XMLSignature(findSignatureElement(signAndParse(kp, cert), newXPath()), "");
 
         if (coreVerificationFirst) {
+            XAdESUtils.registerSignedPropertiesId(sig);
             assertTrue(sig.checkSignatureValue(cert));
         }
         XAdESValidationResult result = new XAdESBBValidator().validate(sig, cert);
@@ -397,8 +402,9 @@ class XAdESSignatureTest {
         assertTrue(sig.checkSignatureValue(cert));
     }
 
-    @Test
-    void parsingRegistersOnlyTheIdOfSignedProperties() throws Exception {
+    @ParameterizedTest(name = "validator={0}")
+    @CsvSource({"true", "false"})
+    void onlyTheIdOfSignedPropertiesIsRegistered(boolean validator) throws Exception {
         KeyPair kp = generateRsaKeyPair();
         X509Certificate cert = generateSelfSignedCert(kp, "SHA256withRSA", "CN=IdRegistration");
         Document doc = signAndParse(kp, cert);
@@ -415,10 +421,38 @@ class XAdESSignatureTest {
 
         String id = signedProps.getAttribute("Id");
         assertNull(doc.getElementById(id), "The Id must not be registered by the XML parser");
-        new XMLSignature(sigEl, "");
+        XMLSignature sig = new XMLSignature(sigEl, "");
+        assertNull(doc.getElementById(id), "XMLSignature must not know XAdES");
+        if (validator) {
+            new XAdESBBValidator().validate(sig, cert);
+        } else {
+            XAdESUtils.registerSignedPropertiesId(sig);
+        }
         assertSame(signedProps, doc.getElementById(id));
         assertNull(doc.getElementById("outside"));
         assertNull(doc.getElementById("nested"));
+    }
+
+    @ParameterizedTest(name = "change={0}")
+    @ValueSource(strings = {"second QualifyingProperties", "reference to other Id"})
+    void validatorRegistersNothingIfTheChecksFail(String change) throws Exception {
+        KeyPair kp = generateRsaKeyPair();
+        X509Certificate cert = generateSelfSignedCert(kp, "SHA256withRSA", "CN=NoRegistration");
+        Document doc = signAndParse(kp, cert);
+        XPath xpath = newXPath();
+        Element sigEl = findSignatureElement(doc, xpath);
+        Element signedProps = findSignedPropertiesElement(doc, xpath);
+        if ("second QualifyingProperties".equals(change)) {
+            sigEl.appendChild(forgeQualifyingPropertiesObject(findQualifyingProperties(doc, xpath), "forged"));
+        } else {
+            findSignedPropertiesReference(doc, xpath).setAttributeNS(null, "URI", "#other");
+        }
+
+        XAdESValidationResult result = new XAdESBBValidator().validate(new XMLSignature(sigEl, ""), cert);
+
+        assertFalse(result.isValid());
+        assertNull(doc.getElementById(signedProps.getAttribute("Id")));
+        assertNull(doc.getElementById("forged"));
     }
 
     @ParameterizedTest(name = "secureValidation={0}")
@@ -436,6 +470,8 @@ class XAdESSignatureTest {
         findSignedPropertiesReference(doc, xpath).setAttributeNS(null, "URI", "#content");
 
         XMLSignature sig = new XMLSignature(findSignatureElement(doc, xpath), "", secureValidation);
+        XAdESUtils.registerSignedPropertiesId(sig);
+        assertSame(content, doc.getElementById("content"), "The helper must keep the caller's registration");
         XAdESValidationResult result = new XAdESBBValidator(secureValidation).validate(sig, cert);
 
         assertFalse(result.isValid());
@@ -684,7 +720,7 @@ class XAdESSignatureTest {
         object.replaceChild(wrapper, realQp);
         wrapper.appendChild(realQp);
 
-        // Not done by XMLSignature, as the element is not in its place
+        // Not done by XAdESUtils, as the element is not in its place
         registerId(findSignedPropertiesElement(doc, xpath));
         XMLSignature sig = new XMLSignature(sigEl, "");
         assertTrue(sig.checkSignatureValue(cert), "Core verification is unaffected by the unsigned wrapper");
@@ -702,7 +738,7 @@ class XAdESSignatureTest {
         Document doc = parseDocument(signIdReferencedContent(kp.getPrivate(), cert));
         XPath xpath = newXPath();
         registerId(findContentElement(doc, xpath));
-        // Not done by XMLSignature, as the element is not in its place
+        // Not done by XAdESUtils, as the element is not in its place
         registerId(findSignedPropertiesElement(doc, xpath));
         Element sigEl = findSignatureElement(doc, xpath);
         Element realQp = findQualifyingProperties(doc, xpath);
@@ -755,7 +791,7 @@ class XAdESSignatureTest {
         Element digestMethod = (Element) xpath.evaluate("ds:DigestMethod",
                 findSignedPropertiesReference(doc, xpath), XPathConstants.NODE);
         digestMethod.setAttributeNS(null, Constants._ATT_ALGORITHM, MessageDigestAlgorithm.ALGO_ID_DIGEST_SHA1);
-        XMLSignature weakSig = new XMLSignature(sigEl, "", false);
+        XMLSignature weakSig = parseAndRegister(sigEl, false);
         for (int i = 0; i < weakSig.getSignedInfo().getLength(); i++) {
             if (XAdESConstants.REFERENCE_TYPE_SIGNEDPROPERTIES.equals(weakSig.getSignedInfo().item(i).getType())) {
                 weakSig.getSignedInfo().item(i).generateDigestValue();
@@ -1056,9 +1092,15 @@ class XAdESSignatureTest {
         return doc;
     }
 
+    private static XMLSignature parseAndRegister(Element sigEl, boolean secureValidation) throws Exception {
+        XMLSignature sig = new XMLSignature(sigEl, "", secureValidation);
+        XAdESUtils.registerSignedPropertiesId(sig);
+        return sig;
+    }
+
     /** Re-signs an edited, parsed signature in place and returns a freshly parsed instance. */
     private XMLSignature resign(Element sigEl, PrivateKey privateKey) throws Exception {
-        XMLSignature sig = new XMLSignature(sigEl, "");
+        XMLSignature sig = parseAndRegister(sigEl, true);
         // Parsed references are created lazily; sign() expects them to exist
         for (int i = 0; i < sig.getSignedInfo().getLength(); i++) {
             sig.getSignedInfo().item(i);
@@ -1275,7 +1317,7 @@ class XAdESSignatureTest {
         return doc;
     }
 
-    /** Verifies as documented for {@link XAdESUtils#registerSignedPropertiesId}. */
+    /** Verifies as documented for {@link XAdESUtils#registerSignedPropertiesId(javax.xml.crypto.dsig.XMLSignature)}. */
     private boolean verifyWithHelper(XMLSignatureFactory factory, Document doc, X509Certificate cert,
                                      boolean secureValidation) throws Exception {
         DOMValidateContext context =
