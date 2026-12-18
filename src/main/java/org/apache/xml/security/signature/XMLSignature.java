@@ -37,7 +37,8 @@ import org.apache.xml.security.algorithms.SignatureAlgorithm;
 import org.apache.xml.security.algorithms.implementations.SignatureMLDSA;
 import org.apache.xml.security.c14n.Canonicalizer;
 import org.apache.xml.security.exceptions.XMLSecurityException;
-import org.apache.xml.security.extension.SignatureProcessor;
+import org.apache.xml.security.extension.SignaturePostProcessor;
+import org.apache.xml.security.extension.SignaturePreProcessor;
 import org.apache.xml.security.keys.KeyInfo;
 import org.apache.xml.security.keys.content.X509Data;
 import org.apache.xml.security.transforms.Transforms;
@@ -267,8 +268,8 @@ public final class XMLSignature extends SignatureElementProxy {
     private int state = MODE_SIGN;
 
 
-    private final List<SignatureProcessor> preProcessors = new ArrayList<>();
-    private final List<SignatureProcessor> postProcessors = new ArrayList<>();
+    private final List<SignaturePreProcessor> preProcessors = new ArrayList<>();
+    private final List<SignaturePostProcessor> postProcessors = new ArrayList<>();
 
     /**
      * This creates a new <CODE>ds:Signature</CODE> Element and adds an empty
@@ -662,11 +663,12 @@ public final class XMLSignature extends SignatureElementProxy {
 
     /**
      * Registers a pre-processor that is invoked before digest values are computed.
-     * Pre-processors run in registration order.
+     * Pre-processors run in registration order. After all of them have run,
+     * {@link SignaturePreProcessor#beforeDigest} is called on each one, in the same order.
      *
      * @param processor the pre-processor to register; must not be {@code null}
      */
-    public void addPreProcessor(SignatureProcessor processor) {
+    public void addPreProcessor(SignaturePreProcessor processor) {
         Objects.requireNonNull(processor, "processor");
         preProcessors.add(processor);
     }
@@ -677,7 +679,7 @@ public final class XMLSignature extends SignatureElementProxy {
      *
      * @param processor the post-processor to register; must not be {@code null}
      */
-    public void addPostProcessor(SignatureProcessor processor) {
+    public void addPostProcessor(SignaturePostProcessor processor) {
         Objects.requireNonNull(processor, "processor");
         postProcessors.add(processor);
     }
@@ -879,12 +881,16 @@ public final class XMLSignature extends SignatureElementProxy {
 
         // snapshot the lists so that concurrent registration during sign() cannot
         // cause ConcurrentModificationException or skip newly added processors
-        List<SignatureProcessor> preSnapshot = List.copyOf(preProcessors);
-        List<SignatureProcessor> postSnapshot = List.copyOf(postProcessors);
+        List<SignaturePreProcessor> preSnapshot = List.copyOf(preProcessors);
+        List<SignaturePostProcessor> postSnapshot = List.copyOf(postProcessors);
 
         // invoke pre-processors before digests are computed
-        for (SignatureProcessor processor : preSnapshot) {
-            processor.processSignature(this);
+        for (SignaturePreProcessor processor : preSnapshot) {
+            processor.beforeSigning(this);
+        }
+        // let them check the result, including what later pre-processors have added
+        for (SignaturePreProcessor processor : preSnapshot) {
+            processor.beforeDigest(this);
         }
 
         //Create a SignatureAlgorithm object
@@ -911,8 +917,8 @@ public final class XMLSignature extends SignatureElementProxy {
         }
 
         // invoke post-processors after the signature value has been set
-        for (SignatureProcessor processor : postSnapshot) {
-            processor.processSignature(this);
+        for (SignaturePostProcessor processor : postSnapshot) {
+            processor.afterSigning(this);
         }
     }
 

@@ -21,7 +21,7 @@ package org.apache.xml.security.extension;
 import org.apache.xml.security.signature.XMLSignatureException;
 
 /**
- * Thrown by a {@link SignatureProcessor} when it cannot complete its processing
+ * Thrown by a {@link SignaturePreProcessor} or {@link SignaturePostProcessor} when it cannot complete its processing
  * and the signing operation must be aborted.
  *
  * <p>Extends {@link XMLSignatureException} so callers that already handle the
