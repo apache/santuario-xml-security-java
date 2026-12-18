@@ -989,6 +989,43 @@ public final class XMLUtils {
     }
 
     /**
+     * Registers {@code attr} as an ID attribute of its owner element, as is done when unmarshalling
+     * signature structures so that same-document references to them can be resolved.
+     * <p>
+     * A DOM maps each ID value to a single element, and the most recent registration wins. With
+     * secure validation, if the owner document already maps the attribute's value to a different
+     * element, that earlier mapping is restored after registering, so that unmarshalling untrusted
+     * signature content cannot redirect later {@code getElementById} lookups of the value,
+     * including the caller's own. The attribute is still marked as an ID attribute, so the
+     * duplicate is still seen by {@link #protectAgainstWrappingAttack(Node, String)}.
+     *
+     * @param attr the attribute to register as an ID
+     * @param secureValidation whether secure validation is enabled
+     */
+    public static void registerIdAttribute(Attr attr, boolean secureValidation) {
+        Element owner = attr.getOwnerElement();
+        Element previous = secureValidation ? owner.getOwnerDocument().getElementById(attr.getValue()) : null;
+        owner.setIdAttributeNode(attr, true);
+        if (previous != null && previous != owner) {
+            Attr previousAttr = getIdAttribute(previous, attr.getValue());
+            if (previousAttr != null) {
+                previous.setIdAttributeNode(previousAttr, true);
+            }
+        }
+    }
+
+    private static Attr getIdAttribute(Element element, String value) {
+        NamedNodeMap attributes = element.getAttributes();
+        for (int i = 0; i < attributes.getLength(); i++) {
+            Attr attr = (Attr) attributes.item(i);
+            if (attr.isId() && value.equals(attr.getValue())) {
+                return attr;
+            }
+        }
+        return null;
+    }
+
+    /**
      * This method is a tree-search to help prevent against wrapping attacks. It checks that no
      * two Elements have ID Attributes that match the "value" argument, if this is the case then
      * "false" is returned. Note that a return value of "true" does not necessarily mean that
