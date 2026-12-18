@@ -129,7 +129,7 @@ public class Manifest extends SignatureElementProxy {
 
         Attr attr = element.getAttributeNodeNS(null, "Id");
         if (attr != null) {
-            element.setIdAttributeNode(attr, true);
+            XMLUtils.registerIdAttribute(attr, secureValidation);
         }
         this.secureValidation = secureValidation;
 
@@ -160,7 +160,7 @@ public class Manifest extends SignatureElementProxy {
             Element refElem = referencesEl[i];
             Attr refAttr = refElem.getAttributeNodeNS(null, "Id");
             if (refAttr != null) {
-                refElem.setIdAttributeNode(refAttr, true);
+                XMLUtils.registerIdAttribute(refAttr, secureValidation);
             }
             this.references.add(null);
         }

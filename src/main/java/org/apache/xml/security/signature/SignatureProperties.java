@@ -57,7 +57,7 @@ public class SignatureProperties extends SignatureElementProxy {
 
         Attr attr = element.getAttributeNodeNS(null, "Id");
         if (attr != null) {
-            element.setIdAttributeNode(attr, true);
+            XMLUtils.registerIdAttribute(attr, true);
         }
 
         Element[] propertyElems =
@@ -65,7 +65,7 @@ public class SignatureProperties extends SignatureElementProxy {
         for (Element propertyElem : propertyElems) {
             Attr propertyAttr = propertyElem.getAttributeNodeNS(null, "Id");
             if (propertyAttr != null) {
-                propertyElem.setIdAttributeNode(propertyAttr, true);
+                XMLUtils.registerIdAttribute(propertyAttr, true);
             }
         }
     }
