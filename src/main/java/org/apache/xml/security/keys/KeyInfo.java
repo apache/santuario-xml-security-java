@@ -141,7 +141,7 @@ public class KeyInfo extends ElementProxy {
 
         Attr attr = element.getAttributeNodeNS(null, "Id");
         if (attr != null) {
-            element.setIdAttributeNode(attr, true);
+            XMLUtils.registerIdAttribute(attr, secureValidation);
         }
     }
 

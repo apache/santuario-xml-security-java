@@ -109,8 +109,8 @@ public class X509IssuerSerialResolver extends KeyResolverSpi {
                 serialNumbers[i] = xmliss.getSerialNumber();
                 issuerNames[i] = xmliss.getIssuerName();
 
-                LOG.log(Level.DEBUG, "Found Element Issuer:     {0}", issuerNames[i]);
-                LOG.log(Level.DEBUG, "Found Element Serial:     {0}", serialNumbers[i]);
+                LOG.debug("Found Element Issuer:     {0}", issuerNames[i]);
+                LOG.debug("Found Element Serial:     {0}", serialNumbers[i]);
             }
 
             Iterator<Certificate> storageIterator = storage.getIterator();
@@ -125,11 +125,11 @@ public class X509IssuerSerialResolver extends KeyResolverSpi {
 
                 for (int i = 0; i < noOfISS; i++) {
                     if (certSerialNumber.equals(serialNumbers[i]) && certIssuerName.equals(issuerNames[i])) {
-                        LOG.log(Level.DEBUG, "match !!! ");
+                        LOG.debug("match !!! ");
                         return cert;
                     }
                 }
-                LOG.log(Level.DEBUG, "no match...");
+                LOG.debug("no match...");
             }
 
             return null;

@@ -579,7 +579,7 @@ public final class XMLSignature extends SignatureElementProxy {
         }
         Attr signatureValueAttr = signatureValueElement.getAttributeNodeNS(null, "Id");
         if (signatureValueAttr != null) {
-            signatureValueElement.setIdAttributeNode(signatureValueAttr, true);
+            XMLUtils.registerIdAttribute(signatureValueAttr, secureValidation);
         }
 
         // <element ref="ds:KeyInfo" minOccurs="0"/>
@@ -610,7 +610,7 @@ public final class XMLSignature extends SignatureElementProxy {
 
             Attr objectAttr = objectElem.getAttributeNodeNS(null, "Id");
             if (objectAttr != null) {
-                objectElem.setIdAttributeNode(objectAttr, true);
+                XMLUtils.registerIdAttribute(objectAttr, secureValidation);
             }
 
             Node firstChild = objectElem.getFirstChild();
