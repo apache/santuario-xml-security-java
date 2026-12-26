@@ -21,6 +21,8 @@ package org.apache.xml.security.utils;
 import java.io.IOException;
 import java.io.StringReader;
 
+import java.util.Locale;
+
 public class RFC2253Parser {
 
     /**
@@ -164,7 +166,7 @@ public class RFC2253Parser {
      */
     static String normalizeAT(String str) {
 
-        String at = str.toUpperCase().trim();
+        String at = str.toUpperCase(Locale.ROOT).trim();
 
         if (at.startsWith("OID.")) {
             at = at.substring(4);
